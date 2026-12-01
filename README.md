@@ -29,20 +29,20 @@ The skills follow the [Agent Skills](https://agentskills.io) format, so any agen
 
 ## Development
 
-Needs Node 24, plus [shellcheck](https://www.shellcheck.net), [actionlint](https://github.com/rhysd/actionlint) and [Claude Code](https://claude.com/claude-code) on the `PATH` for linting.
+Needs Node 24, plus [shellcheck](https://www.shellcheck.net), [actionlint](https://github.com/rhysd/actionlint), [uv](https://docs.astral.sh/uv/) and [Claude Code](https://claude.com/claude-code) on the `PATH` for linting.
 
 ```bash
 npm ci
 npm run format   # Prettier
-npm run check    # formatting, shellcheck, actionlint, plugin validation, skill checks
+npm run check    # formatting, shellcheck, actionlint, plugin and spec validation, skill file checks
 ```
 
-`scripts/check-skills.js` checks what `claude plugin validate` doesn't:
+Skills are validated against the [Agent Skills specification](https://agentskills.io/specification) with its reference validator (`skills-ref`, run through `uvx`). `scripts/check-skills.js` covers the bundled files, which the validator leaves out:
 
-- `SKILL.md` names and descriptions
-- that every file a skill mentions exists
-- that every bundled file is mentioned
-- that scripts are executable
+- every file `SKILL.md` mentions exists
+- every bundled file is mentioned in `SKILL.md`
+- references stay one level deep, without pointing to other bundled files
+- scripts are executable
 
 CI runs the same checks on every push and pull request.
 

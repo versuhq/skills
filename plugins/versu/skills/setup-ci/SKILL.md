@@ -1,6 +1,8 @@
 ---
 name: setup-ci
 description: Set up Versu (versuhq/versu) to version and release a project from CI/CD on GitHub Actions - writes the release workflow, versu.config.js, and optional publish and snapshot workflows, matched to the project's build system (Node, Maven, Gradle), tag style and release process. Use when the user wants to add Versu to CI, automate semantic versioning, changelogs, tags or GitHub releases with Versu, publish packages after a Versu release, migrate from semantic-release, changesets or release-please to Versu, or fix or extend an existing Versu workflow.
+license: MIT
+compatibility: Targets GitHub Actions. Needs bash and git, and network access to look up the current action versions.
 ---
 
 # Set up Versu in CI/CD
@@ -98,9 +100,9 @@ Optional fifth question, when the project publishes or builds artifacts: **snaps
 
 ## 4. Generate
 
-Start from the templates in `templates/`. Every line that depends on the project carries an `# ADAPT:` comment. Resolve each one and delete the marker comments. Keep the explanatory comments that help a reader.
+Start from the templates in `assets/`. Every line that depends on the project carries an `# ADAPT:` comment. Resolve each one and delete the marker comments. Keep the explanatory comments that help a reader.
 
-**`versu.config.js`** (`templates/versu.config.js`)
+**`versu.config.js`** (`assets/versu.config.js`)
 
 - List the plugin(s) explicitly. This makes runs faster and more predictable than auto-discovery.
 - If the root `package.json` has `"type": "commonjs"`, write `versu.config.cjs` with `module.exports =` instead.
@@ -109,7 +111,7 @@ Start from the templates in `templates/`. Every line that depends on the project
 
 **`release.yml`**
 
-- Single step: `templates/release.yml`. Two-stage: `templates/release-two-stage.yml`.
+- Single step: `assets/release.yml`. Two-stage: `assets/release-two-stage.yml`.
 - Fill in the toolchain setup, the plugin install, the tag inputs from step 1, and `adapter` if needed.
 - Gradle: add `actions/setup-java` before the Versu step, with the distribution and version the project uses.
 - Two-stage: the "build and test" step runs the project's real commands. Look for them in existing CI workflows, `package.json` scripts, `mvn -B verify`, or `./gradlew build`. Build outputs must be git-ignored, or they end up in the release commit.
@@ -117,13 +119,13 @@ Start from the templates in `templates/`. Every line that depends on the project
 - `create-releases: true` when chosen. Use `exclude-from-release` for modules that shouldn't get one (for example a private monorepo root).
 - Push trigger: keep the `if:` guard that skips Versu's own `chore(release): …` commits. With `RELEASE_TOKEN`, the release commit's push would otherwise start another run.
 
-**`publish.yml`** (see `references/publishing.md`)
+**`publish.yml`**: `assets/publish.yml` is the npm variant. Read `references/publishing.md` for tag filters and for the Maven and Gradle job bodies that replace it.
 
 - Runs on the tags the release pushes, one run per tag, and checks out the tag.
 - Restrict the tag filter to the published modules: `v*` for a single module, or `"@scope/pkg@*"` per package in a monorepo.
 - Reuse the project's existing publish commands and credentials whenever they exist.
 
-**`snapshot.yml`**: `templates/snapshot.yml`, with no tags, pushes or changelogs.
+**`snapshot.yml`**: `assets/snapshot.yml`, with no tags, pushes or changelogs.
 
 Read `references/github-action.md` for every action input and output, and for the permission and token rules.
 
