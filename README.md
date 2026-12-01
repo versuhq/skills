@@ -1,6 +1,6 @@
 # Versu Skills
 
-Agent skills for [Versu](https://versuhq.github.io), the semantic version manager for monorepos.
+Agent skills for [Versu](https://versuhq.github.io), the semantic version manager for monorepos. They follow the [Agent Skills](https://agentskills.io) format and install into any agent with `npx skills`. The repository also packages them as a Claude Code plugin and an [Agent Plugins](https://agent-plugins.org) plugin.
 
 | Skill                                                | What it does                                                                                                                                                                                                                                         |
 | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -8,13 +8,15 @@ Agent skills for [Versu](https://versuhq.github.io), the semantic version manage
 
 ## Install
 
-`plugins/versu` is a plugin in two formats: an [Agent Plugins](https://agent-plugins.org) package (`plugin.json`) and a Claude Code plugin (`.claude-plugin/plugin.json`). Its skills follow the [Agent Skills](https://agentskills.io) format.
+### Any agent
 
-### Agent Plugins clients
+```bash
+npx skills add versuhq/skills
+```
 
-Cursor, VS Code, GitHub Copilot, Codex, Kiro and the other [compatible clients](https://agent-plugins.org/compatible-clients) load `plugins/versu` as a plugin. Clone this repository and add that folder with your client's plugin setup (each client on that page links to its instructions).
+The [skills CLI](https://github.com/vercel-labs/skills) installs `setup-ci` into your project for the agents you pick: Claude Code, GitHub Copilot, Codex, Cursor, Devin, Kiro, Antigravity, OpenHands and [many more](https://github.com/vercel-labs/skills/blob/HEAD/docs/agents.md). Add `-g` to install it for your user instead, or `-a <agent>` to choose agents without the prompt. `npx skills update` picks up new versions. The CLI sends anonymous usage data unless `DISABLE_TELEMETRY=1` is set.
 
-### Claude Code
+### Claude Code plugin
 
 ```text
 /plugin marketplace add versuhq/skills
@@ -23,11 +25,16 @@ Cursor, VS Code, GitHub Copilot, Codex, Kiro and the other [compatible clients](
 
 Then, in the project you want to release with Versu, run `/versu:setup-ci`.
 
-### Skills only
+### Agent Plugins clients
 
-Any agent that loads Agent Skills can use the skill on its own: copy `plugins/versu/skills/setup-ci` into the agent's skills folder.
+`plugins/versu` is also an [Agent Plugins](https://agent-plugins.org) package, for clients that install plugins rather than skills. For example:
 
-### Using the skill
+- GitHub Copilot CLI: `copilot plugin marketplace add versuhq/skills`, then `copilot plugin install versu@versuhq`
+- Codex: `codex plugin marketplace add versuhq/skills`, then run `/plugins` in Codex and install **versu**
+
+For other clients, see [compatible clients](https://agent-plugins.org/compatible-clients), where each client links to its plugin setup.
+
+## Usage
 
 In the project you want to release with Versu, ask your agent: _"set up Versu releases in CI"_.
 
@@ -41,6 +48,8 @@ npm run format   # Prettier
 npm run check    # formatting, shellcheck, actionlint, plugin and spec validation, skill file checks
 ```
 
+### Checks
+
 Skills are validated against the [Agent Skills specification](https://agentskills.io/specification) with its reference validator (`skills-ref`, pinned in `pyproject.toml` and `uv.lock`, run with `uv run`). `scripts/check-skills.js` covers the bundled files, which the validator leaves out:
 
 - every file `SKILL.md` mentions exists
@@ -48,15 +57,26 @@ Skills are validated against the [Agent Skills specification](https://agentskill
 - references stay one level deep, without pointing to other bundled files
 - scripts are executable
 
-It also checks that every plugin has both manifests, that `plugin.json` targets the Agent Plugins 1.0.0 schema, and that the fields both formats define (`name`, `version`, `description`, `author`, `homepage`, `repository`, `license`, `keywords`) match. Change them in both files.
+It also checks that `skills.sh.json` lists every `plugins/*/skills` folder (the skills CLI doesn't look there on its own), that the Claude Code (`.claude-plugin/marketplace.json`), Copilot (`.github/plugin/marketplace.json`) and Codex (`.agents/plugins/marketplace.json`) marketplaces share one name and list every plugin under its manifest name and description, that every plugin has both manifests, that `plugin.json` targets the Agent Plugins 1.0.0 schema, and that the fields both formats define (`name`, `version`, `description`, `author`, `homepage`, `repository`, `license`, `keywords`) match. Change them in both files.
 
 CI runs the same checks on every push and pull request.
 
-To try the plugin locally in Claude Code without installing it:
+### Trying local changes
+
+Run these from a test project, with `/path/to/skills` pointing to your clone:
 
 ```bash
-claude --plugin-dir plugins/versu
+# Any agent: install the working copy of the skill into the test project
+npx skills add /path/to/skills/plugins/versu/skills/setup-ci
+
+# Claude Code: load the plugin for this session only, without installing it
+claude --plugin-dir /path/to/skills/plugins/versu
+
+# GitHub Copilot CLI: install the plugin from the working copy
+copilot plugin install /path/to/skills/plugins/versu
 ```
+
+`npx skills` and Copilot install a copy, so run them again after each change. `claude --plugin-dir` reads the files directly.
 
 ## What the skill won't do
 
