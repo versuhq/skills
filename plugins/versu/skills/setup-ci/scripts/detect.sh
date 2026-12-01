@@ -49,11 +49,23 @@ if has package.json; then
   done
   pm=$(sed -nE 's/.*"packageManager"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' package.json | head -1)
   [ -n "$pm" ] && echo "  packageManager: $pm"
+  # "type" decides whether .js and .ts files are ES modules or CommonJS
+  module_type=$(sed -nE 's/.*"type"[[:space:]]*:[[:space:]]*"(module|commonjs)".*/\1/p' package.json | head -1)
+  echo "  module-type: ${module_type:-unset}"
   # Workspace package.json files (excluding node_modules), to count modules
   count=$(find . -name package.json -not -path '*/node_modules/*' -not -path './package.json' 2>/dev/null | wc -l | tr -d ' ')
   echo "  nested-package.json: $count"
 else
   echo "node: no"
+fi
+
+# Decides whether the Versu config is written in TypeScript
+if has tsconfig.json; then
+  echo "typescript: yes (tsconfig.json)"
+elif has package.json && grep -Eq '"typescript"[[:space:]]*:' package.json; then
+  echo "typescript: yes (package.json)"
+else
+  echo "typescript: no"
 fi
 
 if has pom.xml; then

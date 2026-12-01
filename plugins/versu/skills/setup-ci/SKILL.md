@@ -1,6 +1,6 @@
 ---
 name: setup-ci
-description: Set up Versu (versuhq/versu) to version and release a project from CI/CD on GitHub Actions - writes the release workflow, versu.config.js, and optional publish and snapshot workflows, matched to the project's build system (Node, Maven, Gradle), tag style and release process. Use when the user wants to add Versu to CI, automate semantic versioning, changelogs, tags or GitHub releases with Versu, publish packages after a Versu release, migrate from semantic-release, changesets or release-please to Versu, or fix or extend an existing Versu workflow.
+description: Set up Versu (versuhq/versu) to version and release a project from CI/CD on GitHub Actions - writes the release workflow, the Versu config file (versu.config.js, or .ts for TypeScript projects), and optional publish and snapshot workflows, matched to the project's build system (Node, Maven, Gradle), tag style and release process. Use when the user wants to add Versu to CI, automate semantic versioning, changelogs, tags or GitHub releases with Versu, publish packages after a Versu release, migrate from semantic-release, changesets or release-please to Versu, or fix or extend an existing Versu workflow.
 license: MIT
 compatibility: Targets GitHub Actions. Needs bash and git, and network access to look up the current action versions.
 ---
@@ -11,7 +11,7 @@ Versu computes semantic versions from Conventional Commits, writes them to the b
 
 You produce, in the user's repository:
 
-- `versu.config.js` (or `.cjs`) listing the plugin(s)
+- a Versu config file (`versu.config.js`, `.cjs`, `.ts` or `.mts`, matched to the project) listing the plugin(s)
 - `.github/workflows/release.yml`
 - optionally `.github/workflows/publish.yml` and `.github/workflows/snapshot.yml`
 - a list of the manual steps only the user can do (secrets, branch rules, registry setup)
@@ -34,7 +34,7 @@ bash <this skill's directory>/scripts/detect.sh <repository root>
 
 Then read the result like this:
 
-**Host.** This skill targets GitHub Actions. If `host` isn't `github`, tell the user so. You can still write `versu.config.js` and show how their CI would run the CLI (`npm i -g @versu/cli @versu/plugin-<x>` then `versu run`, with full git history, a git identity, and push credentials). Don't invent integrations for their CI.
+**Host.** This skill targets GitHub Actions. If `host` isn't `github`, tell the user so. You can still write the Versu config file and show how their CI would run the CLI (`npm i -g @versu/cli @versu/plugin-<x>` then `versu run`, with full git history, a git identity, and push credentials). Don't invent integrations for their CI.
 
 **Build system → plugin** (one adapter handles the whole repository):
 
@@ -92,7 +92,7 @@ Ask in one batch. Lead with the recommended option. Skip any question that detec
 3. **Check before tagging.**
    - _Two-stage (recommended when the project has a build or tests)_: `prepare` writes versions and changelogs, the job builds and tests the bumped tree (and regenerates anything that embeds the version), then `finalize` commits, pushes and tags. If the build fails, nothing is pushed.
    - _Single step_: `mode: full`, simplest.
-4. **Which commits bump** (this goes into `versu.config.js`).
+4. **Which commits bump** (this goes into the Versu config file).
    - _Versu's defaults_: every commit type bumps at least a patch (`feat` minor, breaking changes major), including `docs`, `chore`, `ci`, `test`, `style` and `build`.
    - _Code changes only_: `docs`, `test`, `chore`, `style`, `ci` and `build` don't bump.
 
@@ -102,10 +102,20 @@ Optional fifth question, when the project publishes or builds artifacts: **snaps
 
 Start from the templates in `assets/`. Every line that depends on the project carries an `# ADAPT:` comment. Resolve each one and delete the marker comments. Keep the explanatory comments that help a reader.
 
-**`versu.config.js`** (`assets/versu.config.js`)
+**Versu config file**
+
+If the project already has one (`config:` in the detection output), edit it in its own format. Otherwise pick the file from `typescript` and `module-type` (missing when there's no `package.json`):
+
+| Project                                       | File               | Template                                          |
+| --------------------------------------------- | ------------------ | ------------------------------------------------- |
+| TypeScript, `module-type` isn't `commonjs`    | `versu.config.ts`  | `assets/versu.config.ts`                          |
+| TypeScript, `module-type: commonjs`           | `versu.config.mts` | `assets/versu.config.ts`                          |
+| No TypeScript, `module-type` isn't `commonjs` | `versu.config.js`  | `assets/versu.config.js`                          |
+| No TypeScript, `module-type: commonjs`        | `versu.config.cjs` | `assets/versu.config.js`, with `module.exports =` |
+
+Maven and Gradle projects without TypeScript get `versu.config.js`: a `.ts` file there would show an unresolved `@versu/core` import in the editor, and the `.js` template's JSDoc type does no harm when the types are missing.
 
 - List the plugin(s) explicitly. This makes runs faster and more predictable than auto-discovery.
-- If the root `package.json` has `"type": "commonjs"`, write `versu.config.cjs` with `module.exports =` instead.
 - Add the `versioning` block only for the "code changes only" answer.
 - With the manual adapter, the `plugins` list is empty: leave the file out unless it configures something else.
 
@@ -152,6 +162,7 @@ Tell the user, briefly:
    - If the default branch is protected (branch protection or rulesets), put the token's user or App on the bypass list. `GITHUB_TOKEN` can't push past required reviews or status checks.
    - npm trusted publishing: on npmjs.com, add the repository and `publish.yml` as a trusted publisher for each package. The package must already exist on npm, so publish its first version by hand.
    - Maven and Gradle publishing secrets (repository credentials, signing key) under the names the workflow uses.
+   - For a `.ts` or `.mts` config, add `@versu/core` as a dev dependency with the project's package manager (for example `npm i -D @versu/core`), unless the detection output lists it. It provides the `VersuConfig` type, and `tsc` fails on the import without it when `tsconfig.json` includes the config file.
    - Remove the old release tooling, if they agreed to replace it.
 3. **How to try it.** A `workflow_dispatch` workflow can be run only once it is on the default branch. After merging, run `gh workflow run release.yml -f dry-run=true` (or use the Actions tab) and check the planned versions and tags in the log. Then run it without dry run.
 
