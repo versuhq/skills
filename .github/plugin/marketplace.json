@@ -1,0 +1,25 @@
+{
+  "name": "versuhq",
+  "owner": {
+    "name": "versuhq"
+  },
+  "metadata": {
+    "description": "Agent skills for Versu, the semantic version manager for monorepos"
+  },
+  "plugins": [
+    {
+      "name": "versu",
+      "source": "./plugins/versu",
+      "description": "Set up Versu releases in a project's CI/CD: release workflow, versu.config.js, publishing and snapshot builds",
+      "category": "development",
+      "tags": [
+        "versioning",
+        "release",
+        "ci",
+        "github-actions",
+        "semver",
+        "monorepo"
+      ]
+    }
+  ]
+}
