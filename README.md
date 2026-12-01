@@ -1,10 +1,12 @@
 # Versu Skills
 
-Agent skills for [Versu](https://versuhq.github.io), the semantic version manager for monorepos. They follow the [Agent Skills](https://agentskills.io) format and install into any agent with `npx skills`. The repository also packages them as a Claude Code plugin and an [Agent Plugins](https://agent-plugins.org) plugin.
+[Agent skills][agent-skills] for [Versu][versu], the semantic version manager for monorepos.
 
-| Skill                                                | What it does                                                                                                                                                                                                                                         |
-| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`setup-ci`](plugins/versu/skills/setup-ci/SKILL.md) | Sets up Versu releases in a project's GitHub Actions: the release workflow (single-step or two-stage), `versu.config.js`, and optional publish (npm, Maven, Gradle) and snapshot workflows, matched to the project's build system and existing tags. |
+Install them in any agent with `npx skills`, or as a plugin in Claude Code, GitHub Copilot, Codex and other [Agent Plugins][agent-plugins] clients.
+
+| Skill                  | What it does                                                                                                                              |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| [`setup-ci`][setup-ci] | Sets up Versu releases in GitHub Actions: writes the release workflow and `versu.config.js`, plus optional publish and snapshot workflows |
 
 ## Install
 
@@ -14,7 +16,30 @@ Agent skills for [Versu](https://versuhq.github.io), the semantic version manage
 npx skills add versuhq/skills
 ```
 
-The [skills CLI](https://github.com/vercel-labs/skills) installs `setup-ci` into your project for the agents you pick: Claude Code, GitHub Copilot, Codex, Cursor, Devin, Kiro, Antigravity, OpenHands and [many more](https://github.com/vercel-labs/skills/blob/HEAD/docs/agents.md). Add `-g` to install it for your user instead, or `-a <agent>` to choose agents without the prompt. `npx skills update` picks up new versions. The CLI sends anonymous usage data unless `DISABLE_TELEMETRY=1` is set.
+The [skills CLI][skills-cli] asks which agents to install for, then adds the skills to your project. It supports Claude Code, GitHub Copilot, Codex, Cursor and [many other agents][skills-cli-agents].
+
+To install them for your user instead of the project:
+
+```bash
+npx skills add versuhq/skills -g
+```
+
+To choose the agents up front instead of in the prompt:
+
+```bash
+npx skills add versuhq/skills -a codex
+```
+
+Use the agent names from the [supported agents][skills-cli-agents] list. Repeat `-a` for more than one.
+
+To update to the latest version:
+
+```bash
+npx skills update
+```
+
+> [!NOTE]
+> `npx skills` sends anonymous usage data. To turn it off, set the environment variable `DISABLE_TELEMETRY=1`.
 
 ### Claude Code plugin
 
@@ -27,12 +52,26 @@ Then, in the project you want to release with Versu, run `/versu:setup-ci`.
 
 ### Agent Plugins clients
 
-`plugins/versu` is also an [Agent Plugins](https://agent-plugins.org) package, for clients that install plugins rather than skills. For example:
+`plugins/versu` is also an [Agent Plugins][agent-plugins] package, for clients that install plugins rather than skills. GitHub Copilot CLI and Codex install it from this repository's marketplace.
 
-- GitHub Copilot CLI: `copilot plugin marketplace add versuhq/skills`, then `copilot plugin install versu@versuhq`
-- Codex: `codex plugin marketplace add versuhq/skills`, then run `/plugins` in Codex and install **versu**
+#### GitHub Copilot CLI
 
-For other clients, see [compatible clients](https://agent-plugins.org/compatible-clients), where each client links to its plugin setup.
+```bash
+copilot plugin marketplace add versuhq/skills
+copilot plugin install versu@versuhq
+```
+
+#### Codex
+
+```bash
+codex plugin marketplace add versuhq/skills
+```
+
+Then run `/plugins` in Codex, open the **Versu** marketplace and install **versu**.
+
+#### Other clients
+
+See [compatible clients][compatible-clients], where each client links to its plugin setup.
 
 ## Usage
 
@@ -40,7 +79,13 @@ In the project you want to release with Versu, ask your agent: _"set up Versu re
 
 ## Development
 
-Needs Node 24, plus [shellcheck](https://www.shellcheck.net), [actionlint](https://github.com/rhysd/actionlint), [uv](https://docs.astral.sh/uv/) and [Claude Code](https://claude.com/claude-code) (to validate the Claude Code manifest and marketplace) on the `PATH` for linting.
+You need these on your `PATH`:
+
+- [Node.js][nodejs] 24, for Prettier and `scripts/check-skills.js`
+- [shellcheck][shellcheck], for the skill's shell scripts
+- [actionlint][actionlint], for the workflows and workflow templates
+- [uv][uv], for the Agent Skills reference validator
+- [Claude Code][claude-code], to validate the Claude Code manifest and marketplace
 
 ```bash
 npm ci
@@ -50,14 +95,36 @@ npm run check    # formatting, shellcheck, actionlint, plugin and spec validatio
 
 ### Checks
 
-Skills are validated against the [Agent Skills specification](https://agentskills.io/specification) with its reference validator (`skills-ref`, pinned in `pyproject.toml` and `uv.lock`, run with `uv run`). `scripts/check-skills.js` covers the bundled files, which the validator leaves out:
+Skills are validated against the [Agent Skills specification][agent-skills-spec] with its reference validator, `skills-ref`. `scripts/check-skills.js` checks the rest:
 
-- every file `SKILL.md` mentions exists
-- every bundled file is mentioned in `SKILL.md`
-- references stay one level deep, without pointing to other bundled files
-- scripts are executable
+**Skill files**
 
-It also checks that `skills.sh.json` lists every `plugins/*/skills` folder (the skills CLI doesn't look there on its own), that the Claude Code (`.claude-plugin/marketplace.json`), Copilot (`.github/plugin/marketplace.json`) and Codex (`.agents/plugins/marketplace.json`) marketplaces share one name and list every plugin under its manifest name and description, that every plugin has both manifests, that `plugin.json` targets the Agent Plugins 1.0.0 schema, and that the fields both formats define (`name`, `version`, `description`, `author`, `homepage`, `repository`, `license`, `keywords`) match. Change them in both files.
+- Every file `SKILL.md` mentions exists.
+- Every bundled file is mentioned in `SKILL.md`.
+- References stay one level deep: they don't point to other bundled files.
+- Scripts are executable.
+
+**Plugin manifests**
+
+Each plugin has two manifests, with the same name, version, description and other metadata:
+
+- `plugin.json`, for Agent Plugins clients (1.0.0 schema)
+- `.claude-plugin/plugin.json`, for Claude Code
+
+**Marketplaces**
+
+| Client         | File                               |
+| -------------- | ---------------------------------- |
+| Claude Code    | `.claude-plugin/marketplace.json`  |
+| GitHub Copilot | `.github/plugin/marketplace.json`  |
+| Codex          | `.agents/plugins/marketplace.json` |
+
+- All three have the same name.
+- Each lists every plugin, with the name and description from its manifest.
+
+**`skills.sh.json`**
+
+- It lists every `plugins/*/skills` folder. The skills CLI doesn't look there on its own.
 
 CI runs the same checks on every push and pull request.
 
@@ -66,22 +133,46 @@ CI runs the same checks on every push and pull request.
 Run these from a test project, with `/path/to/skills` pointing to your clone:
 
 ```bash
-# Any agent: install the working copy of the skill into the test project
+# Any agent: installs a copy, so run it again after each change
 npx skills add /path/to/skills/plugins/versu/skills/setup-ci
 
-# Claude Code: load the plugin for this session only, without installing it
+# Claude Code: reads your files directly, for this session only
 claude --plugin-dir /path/to/skills/plugins/versu
 
-# GitHub Copilot CLI: install the plugin from the working copy
+# GitHub Copilot CLI: installs a copy, so run it again after each change
 copilot plugin install /path/to/skills/plugins/versu
 ```
 
-`npx skills` and Copilot install a copy, so run them again after each change. `claude --plugin-dir` reads the files directly.
-
 ## What the skill won't do
 
-It writes files in your working tree and stops there. It never commits, pushes, creates secrets or changes repository settings. It ends with a list of the steps left for you: tokens, branch protection bypass, registry setup, and a dry run.
+The skill only writes files in your working tree. It never:
+
+- commits or pushes
+- creates secrets
+- changes repository settings
+
+When it's done, it lists the steps left for you:
+
+- a release token
+- a bypass for a protected default branch
+- npm trusted publishing or registry secrets
+- a first dry run
 
 ## License
 
-[MIT](LICENSE)
+[MIT][license]
+
+[agent-skills]: https://agentskills.io
+[versu]: https://versuhq.github.io
+[agent-plugins]: https://agent-plugins.org
+[setup-ci]: plugins/versu/skills/setup-ci/SKILL.md
+[skills-cli]: https://github.com/vercel-labs/skills
+[skills-cli-agents]: https://github.com/vercel-labs/skills/blob/HEAD/docs/agents.md
+[compatible-clients]: https://agent-plugins.org/compatible-clients
+[nodejs]: https://nodejs.org
+[shellcheck]: https://www.shellcheck.net
+[actionlint]: https://github.com/rhysd/actionlint
+[uv]: https://docs.astral.sh/uv/
+[claude-code]: https://claude.com/claude-code
+[agent-skills-spec]: https://agentskills.io/specification
+[license]: LICENSE
