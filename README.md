@@ -37,7 +37,7 @@ npm run format   # Prettier
 npm run check    # formatting, shellcheck, actionlint, plugin and spec validation, skill file checks
 ```
 
-Skills are validated against the [Agent Skills specification](https://agentskills.io/specification) with its reference validator (`skills-ref`, run through `uvx`). `scripts/check-skills.js` covers the bundled files, which the validator leaves out:
+Skills are validated against the [Agent Skills specification](https://agentskills.io/specification) with its reference validator (`skills-ref`, pinned in `pyproject.toml` and `uv.lock`, run with `uv run`). `scripts/check-skills.js` covers the bundled files, which the validator leaves out:
 
 - every file `SKILL.md` mentions exists
 - every bundled file is mentioned in `SKILL.md`
