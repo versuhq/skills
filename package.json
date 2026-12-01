@@ -1,0 +1,23 @@
+{
+  "name": "versu-skills",
+  "private": true,
+  "description": "Agent skills for Versu",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "npm run lint:shell && npm run lint:actions && npm run lint:plugin && npm run lint:skills",
+    "lint:shell": "shellcheck plugins/*/skills/*/scripts/*.sh",
+    "lint:actions": "actionlint && actionlint plugins/*/skills/*/templates/*.yml",
+    "lint:plugin": "claude plugin validate --strict . && claude plugin validate --strict plugins/versu",
+    "lint:skills": "node scripts/check-skills.js",
+    "check": "npm run format:check && npm run lint"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.1"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

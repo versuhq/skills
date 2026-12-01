@@ -1,0 +1,79 @@
+# Single-step release: one Versu run computes the versions, writes them,
+# generates changelogs, then commits, tags and pushes.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: "Preview the release without writing or pushing"
+        type: boolean
+        default: false
+  # ADAPT: for continuous releases, add a push trigger and keep the job's `if:`
+  # push:
+  #   branches:
+  #     - main
+
+permissions:
+  contents: write # Push the release commit and tags, create GitHub releases
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    # Versu's own release commit must not start another release
+    # (it does when the checkout token triggers workflows)
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore(release)')
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7 # ADAPT: current major
+        with:
+          fetch-depth: 0 # Full history for commit analysis
+          # Tags pushed with the default GITHUB_TOKEN trigger no workflows.
+          # With this token, the release's tag pushes trigger publish.yml.
+          token: ${{ secrets.RELEASE_TOKEN }} # ADAPT: drop when nothing runs on tags and the branch isn't protected
+
+      - name: Use Node.js
+        uses: actions/setup-node@v7 # ADAPT: current major
+        with:
+          node-version: 24 # ADAPT: or node-version-file: .nvmrc
+
+      # ADAPT: Gradle only - the plugin runs ./gradlew to read the project
+      # - name: Use Java
+      #   uses: actions/setup-java@v6
+      #   with:
+      #     distribution: temurin
+      #     java-version: 21
+
+      - name: Configure Git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Install Versu plugin
+        run: npm i -g @versu/plugin-node # ADAPT: @versu/plugin-maven, @versu/plugin-gradle
+
+      - name: Release
+        id: versu
+        uses: versuhq/versu@v5 # ADAPT: current major
+        with:
+          dry-run: ${{ inputs.dry-run == true }}
+          strip-module-prefix: true # ADAPT: from the tag style (single module only)
+          tag-version-prefix: v # ADAPT: from the tag style
+          create-releases: true # ADAPT: drop when no GitHub releases
+          # adapter: node # ADAPT: only when several build systems match
+
+      - name: Summary
+        if: always() && steps.versu.outputs.bumped == 'true'
+        env:
+          CHANGED: ${{ steps.versu.outputs.changed-modules }}
+          DRY_RUN: ${{ inputs.dry-run == true }}
+        run: |
+          if [ "$DRY_RUN" = true ]; then title="Would release"; else title="Released"; fi
+          echo "### $title" >> "$GITHUB_STEP_SUMMARY"
+          echo "$CHANGED" | jq -r '.[] | "- \(.name): \(.from) → \(.to)"' >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,55 @@
+# Publishes what a release tagged. Runs once per tag the release pushes
+# (release.yml must check out with a token whose pushes trigger workflows),
+# at that tag. Can also be run by hand at a tag:
+#   gh workflow run publish.yml --ref <tag>
+#
+# This is the npm variant with trusted publishing (no npm token). For Maven
+# and Gradle, replace the setup and publish steps - see
+# references/publishing.md.
+name: Publish
+
+on:
+  push:
+    tags:
+      - "v*" # ADAPT: single module. Monorepo: one pattern per published package, e.g. "@acme/core@*"
+  workflow_dispatch:
+
+jobs:
+  publish:
+    name: Publish
+    runs-on: ubuntu-latest
+    # A manual run must be at a release tag
+    if: startsWith(github.ref, 'refs/tags/v') # ADAPT: same patterns as above, e.g. startsWith(github.ref_name, '@acme/core@')
+
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (OIDC)
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7 # ADAPT: current major
+
+      - name: Use Node.js
+        uses: actions/setup-node@v7 # ADAPT: current major
+        with:
+          node-version: 24 # ADAPT: or node-version-file: .nvmrc
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Install dependencies
+        run: npm ci # ADAPT: the project's package manager
+
+      - name: Build and test
+        run: | # ADAPT: the project's real commands
+          npm run build --if-present
+          npm test
+
+      # ADAPT: single package
+      - name: Publish
+        run: npm publish --access public
+
+      # ADAPT: monorepo - publish the workspace the tag names
+      # - name: Publish
+      #   env:
+      #     TAG: ${{ github.ref_name }}
+      #   # @acme/core@1.2.3 -> @acme/core
+      #   run: npm publish --workspace "${TAG%@*}" --access public

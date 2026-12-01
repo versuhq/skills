@@ -1,0 +1,156 @@
+---
+name: setup-ci
+description: Set up Versu (versuhq/versu) to version and release a project from CI/CD on GitHub Actions - writes the release workflow, versu.config.js, and optional publish and snapshot workflows, matched to the project's build system (Node, Maven, Gradle), tag style and release process. Use when the user wants to add Versu to CI, automate semantic versioning, changelogs, tags or GitHub releases with Versu, publish packages after a Versu release, migrate from semantic-release, changesets or release-please to Versu, or fix or extend an existing Versu workflow.
+---
+
+# Set up Versu in CI/CD
+
+Versu computes semantic versions from Conventional Commits, writes them to the build files, generates changelogs and release notes, then commits, tags and pushes. It runs in GitHub Actions as `versuhq/versu@vN`, which ships only the core engine: the build-system plugin is installed in the job.
+
+You produce, in the user's repository:
+
+- `versu.config.js` (or `.cjs`) listing the plugin(s)
+- `.github/workflows/release.yml`
+- optionally `.github/workflows/publish.yml` and `.github/workflows/snapshot.yml`
+- a list of the manual steps only the user can do (secrets, branch rules, registry setup)
+
+## Ground rules
+
+- **Never commit, push, create secrets, or change repository settings.** Write the files, then tell the user what is left for them.
+- **Never overwrite** an existing workflow or Versu config without showing what would change and getting a yes. If Versu is already set up, this is an update: read what exists and edit it.
+- Don't remove other release tooling (semantic-release, changesets, release-please, standard-version) unless the user agrees. List what would go.
+- Ask all open questions in **one batch** (use AskUserQuestion when available), and only what detection can't settle.
+- When something here disagrees with the docs, the docs win: https://versuhq.github.io (index for agents: https://versuhq.github.io/llms.txt).
+
+## 1. Detect
+
+Run the read-only detection script, which sits in `scripts/` next to this file, against the user's repository:
+
+```bash
+bash <this skill's directory>/scripts/detect.sh <repository root>
+```
+
+Then read the result like this:
+
+**Host.** This skill targets GitHub Actions. If `host` isn't `github`, tell the user so. You can still write `versu.config.js` and show how their CI would run the CLI (`npm i -g @versu/cli @versu/plugin-<x>` then `versu run`, with full git history, a git identity, and push credentials). Don't invent integrations for their CI.
+
+**Build system → plugin** (one adapter handles the whole repository):
+
+| Found                                                       | Plugin                         | Job needs                                                            |
+| ----------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------------- |
+| `package.json` (npm/yarn/pnpm workspaces or single package) | `@versu/plugin-node`           | Node                                                                 |
+| `pom.xml`                                                   | `@versu/plugin-maven`          | Node only (reads the POMs, doesn't run Maven)                        |
+| `settings.gradle(.kts)` / `build.gradle(.kts)`              | `@versu/plugin-gradle`         | Node, **a JDK and `./gradlew`** (it runs Gradle to read the project) |
+| `project-information.json` and no other match               | none (built-in manual adapter) | Node                                                                 |
+
+If more than one matches (for example a Gradle project with a `package.json` for tooling), ask which one owns the versions, and set the `adapter` input (`node`, `maven` or `gradle`) so detection can't pick the other one.
+
+Gradle: every module's version must be in the **root** `gradle.properties` (`version=` for the root, `<module>.version=` for submodules, with `:` replaced by `-`, as in `lib-utils.version`). If the keys are missing, tell the user what to add. Without `gradlew`, the plugin can't run.
+
+**Modules and tag style.** Versu names tags `<module>@<prefix><version>`, or `<prefix><version>` with `strip-module-prefix` (single-module projects only). Match the existing tags so Versu finds the last release:
+
+| Existing tags          | Inputs                                                        |
+| ---------------------- | ------------------------------------------------------------- |
+| `v1.2.3`               | `strip-module-prefix: true`, `tag-version-prefix: v`          |
+| `1.2.3`                | `strip-module-prefix: true`                                   |
+| `name@1.2.3`           | none (the default)                                            |
+| `name@v1.2.3`          | `tag-version-prefix: v`                                       |
+| no tags, single module | suggest `strip-module-prefix: true` + `tag-version-prefix: v` |
+| no tags, monorepo      | the default (`name@1.2.3`)                                    |
+
+With no tags at all, the first release reads the whole history. If the user wants the next release to count only from now, suggest tagging the current commit in the chosen style (for example `git tag v1.4.0` with the version already in the build files, then push it), but don't run that yourself.
+
+**Commits.** If few of the recent subjects are Conventional Commits (`type(scope): subject`), warn the user: Versu bumps only from conventional commits, so releases would be empty or wrong until the team adopts them.
+
+**Other release tooling or existing workflows.** If semantic-release, changesets, release-please or similar are configured, ask whether Versu replaces them. If a workflow already publishes on tags, reuse its build and publish steps instead of writing new ones.
+
+**Toolchain.** Reuse `.nvmrc` / `.node-version` (`node-version-file:`) and `.java-version` / `.tool-versions` when present. Otherwise use Node 24 (Versu's minimum).
+
+## 2. Resolve action versions
+
+Don't trust the majors in the templates blindly. Find the current major of each action you use:
+
+```bash
+git ls-remote --tags --refs https://github.com/versuhq/versu 'v*' | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+$' | sort -V | tail -1
+```
+
+Do the same for `actions/checkout`, `actions/setup-node` and `actions/setup-java` when you use them. If the network is unavailable, use the majors the repository's existing workflows already use, then the ones in the templates.
+
+## 3. Decide with the user
+
+Ask in one batch. Lead with the recommended option. Skip any question that detection already answered.
+
+1. **When to release.**
+   - _Manual run (recommended)_: `workflow_dispatch` with a `dry-run` input. Releases are deliberate.
+   - _Every push to the default branch_: continuous releases.
+2. **After the release** (several may apply). Offer only the options that fit the build system:
+   - Create GitHub releases (`create-releases: true`).
+   - Publish to npm, to Maven Central or a Maven repository, or with Gradle (`publish`).
+   - Nothing beyond the tags.
+3. **Check before tagging.**
+   - _Two-stage (recommended when the project has a build or tests)_: `prepare` writes versions and changelogs, the job builds and tests the bumped tree (and regenerates anything that embeds the version), then `finalize` commits, pushes and tags. If the build fails, nothing is pushed.
+   - _Single step_: `mode: full`, simplest.
+4. **Which commits bump** (this goes into `versu.config.js`).
+   - _Versu's defaults_: every commit type bumps at least a patch (`feat` minor, breaking changes major), including `docs`, `chore`, `ci`, `test`, `style` and `build`.
+   - _Code changes only_: `docs`, `test`, `chore`, `style`, `ci` and `build` don't bump.
+
+Optional fifth question, when the project publishes or builds artifacts: **snapshot or pre-release builds on pull requests**. These compute the next version (with `-SNAPSHOT` for Maven and Gradle, or a timestamped pre-release for npm) without tagging or pushing.
+
+## 4. Generate
+
+Start from the templates in `templates/`. Every line that depends on the project carries an `# ADAPT:` comment. Resolve each one and delete the marker comments. Keep the explanatory comments that help a reader.
+
+**`versu.config.js`** (`templates/versu.config.js`)
+
+- List the plugin(s) explicitly. This makes runs faster and more predictable than auto-discovery.
+- If the root `package.json` has `"type": "commonjs"`, write `versu.config.cjs` with `module.exports =` instead.
+- Add the `versioning` block only for the "code changes only" answer.
+- With the manual adapter, the `plugins` list is empty: leave the file out unless it configures something else.
+
+**`release.yml`**
+
+- Single step: `templates/release.yml`. Two-stage: `templates/release-two-stage.yml`.
+- Fill in the toolchain setup, the plugin install, the tag inputs from step 1, and `adapter` if needed.
+- Gradle: add `actions/setup-java` before the Versu step, with the distribution and version the project uses.
+- Two-stage: the "build and test" step runs the project's real commands. Look for them in existing CI workflows, `package.json` scripts, `mvn -B verify`, or `./gradlew build`. Build outputs must be git-ignored, or they end up in the release commit.
+- Publishing triggered by tags: the checkout uses `token: ${{ secrets.RELEASE_TOKEN }}`, because tags pushed with the default `GITHUB_TOKEN` trigger no workflows. With no publishing, drop the token line.
+- `create-releases: true` when chosen. Use `exclude-from-release` for modules that shouldn't get one (for example a private monorepo root).
+- Push trigger: keep the `if:` guard that skips Versu's own `chore(release): …` commits. With `RELEASE_TOKEN`, the release commit's push would otherwise start another run.
+
+**`publish.yml`** (see `references/publishing.md`)
+
+- Runs on the tags the release pushes, one run per tag, and checks out the tag.
+- Restrict the tag filter to the published modules: `v*` for a single module, or `"@scope/pkg@*"` per package in a monorepo.
+- Reuse the project's existing publish commands and credentials whenever they exist.
+
+**`snapshot.yml`**: `templates/snapshot.yml`, with no tags, pushes or changelogs.
+
+Read `references/github-action.md` for every action input and output, and for the permission and token rules.
+
+## 5. Check
+
+- Parse every YAML file you wrote, for example `ruby -ryaml -e 'YAML.load_file(ARGV[0])' <file>` or `python3 -c 'import sys,yaml; yaml.safe_load(open(sys.argv[1]))' <file>`, whichever is available. Use `actionlint` too if it is installed.
+- Read each workflow once more against this checklist:
+  - `fetch-depth: 0`
+  - `permissions: contents: write` on the release job
+  - a git identity step before Versu
+  - the plugin installed before **both** Versu steps run (finalize reads the versions back through the plugin)
+  - `concurrency` set so two releases can't overlap
+  - the dry-run input passed as `${{ inputs.dry-run == true }}`, so a push-triggered run gets `false` instead of an empty string
+  - in two-stage workflows, the build step guarded by `steps.prepare.outputs.bumped == 'true'`
+- Optionally, a local dry run, but only if the user agrees to the global npm install it needs: `npm i -g @versu/cli @versu/plugin-<x>` then `versu run --dry-run`. Otherwise rely on the workflow's dry run.
+
+## 6. Hand off
+
+Tell the user, briefly:
+
+1. **Files written** and the decisions behind them: tag style, mode, trigger, commit types.
+2. **Manual steps** they need to do. Include only the ones that apply (details in `references/github-action.md` and `references/publishing.md`):
+   - Add a `RELEASE_TOKEN` secret: a fine-grained personal access token with _Contents: read and write_ on the repository, or a GitHub App token. This is needed for tag-triggered publishing, and for pushing to a protected default branch.
+   - If the default branch is protected (branch protection or rulesets), put the token's user or App on the bypass list. `GITHUB_TOKEN` can't push past required reviews or status checks.
+   - npm trusted publishing: on npmjs.com, add the repository and `publish.yml` as a trusted publisher for each package. The package must already exist on npm, so publish its first version by hand.
+   - Maven and Gradle publishing secrets (repository credentials, signing key) under the names the workflow uses.
+   - Remove the old release tooling, if they agreed to replace it.
+3. **How to try it.** A `workflow_dispatch` workflow can be run only once it is on the default branch. After merging, run `gh workflow run release.yml -f dry-run=true` (or use the Actions tab) and check the planned versions and tags in the log. Then run it without dry run.
+
+Don't commit or push the files unless the user asks you to.
