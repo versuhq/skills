@@ -1,0 +1,14 @@
+# Python tooling for linting the skills; not a Python package.
+[project]
+name = "versu-skills"
+version = "0.0.0"
+requires-python = ">=3.11"
+
+[dependency-groups]
+dev = [
+  # Agent Skills reference validator (agentskills CLI)
+  "skills-ref==0.1.1",
+]
+
+[tool.uv]
+package = false

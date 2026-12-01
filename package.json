@@ -11,7 +11,7 @@
     "lint:shell": "shellcheck plugins/*/skills/*/scripts/*.sh",
     "lint:actions": "actionlint && actionlint plugins/*/skills/*/assets/*.yml",
     "lint:plugin": "claude plugin validate --strict . && claude plugin validate --strict plugins/versu",
-    "lint:spec": "for skill in plugins/*/skills/*/; do uvx --from skills-ref==0.1.1 agentskills validate \"$skill\" || exit 1; done",
+    "lint:spec": "for skill in plugins/*/skills/*/; do uv run --locked agentskills validate \"$skill\" || exit 1; done",
     "lint:skills": "node scripts/check-skills.js",
     "check": "npm run format:check && npm run lint"
   },
