@@ -5,6 +5,11 @@
 // - references stay one level deep: a reference doesn't point to other
 //   bundled files
 // - bundled scripts are executable
+//
+// It also checks every plugin in plugins/*:
+// - it has a root plugin.json (its Agent Plugins manifest) next to
+//   .claude-plugin/plugin.json (its Claude Code manifest)
+// - the fields both formats define have the same values in both manifests
 import {
   accessSync,
   constants,
@@ -14,6 +19,21 @@ import {
   statSync,
 } from "node:fs";
 import { join, relative } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+
+const AGENT_PLUGINS_SCHEMA =
+  "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
+// Manifest fields that Agent Plugins 1.0 and Claude Code both define
+const SHARED_FIELDS = [
+  "name",
+  "version",
+  "description",
+  "author",
+  "homepage",
+  "repository",
+  "license",
+  "keywords",
+];
 
 const BUNDLED_DIRS = ["references", "assets", "scripts"];
 const PATH_PATTERN = new RegExp(
@@ -82,11 +102,47 @@ function checkSkill(skillDir) {
   }
 }
 
-let count = 0;
+function readJson(file) {
+  if (!existsSync(file)) {
+    fail(file, "is missing");
+    return undefined;
+  }
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    fail(file, `isn't valid JSON (${error.message})`);
+    return undefined;
+  }
+}
+
+function checkManifests(pluginDir) {
+  const agentFile = join(pluginDir, "plugin.json");
+  const claudeFile = join(pluginDir, ".claude-plugin", "plugin.json");
+  const agent = readJson(agentFile);
+  const claude = readJson(claudeFile);
+  if (!agent || !claude) return;
+
+  if (agent.$schema !== AGENT_PLUGINS_SCHEMA) {
+    fail(agentFile, `$schema must be ${AGENT_PLUGINS_SCHEMA}`);
+  }
+  for (const field of SHARED_FIELDS) {
+    if (!isDeepStrictEqual(agent[field], claude[field])) {
+      fail(
+        agentFile,
+        `${field} is ${JSON.stringify(agent[field])}, but ${claudeFile} has ${JSON.stringify(claude[field])}`,
+      );
+    }
+  }
+}
+
+let skillCount = 0;
+let pluginCount = 0;
 for (const plugin of listDirs("plugins")) {
+  checkManifests(join("plugins", plugin));
+  pluginCount++;
   for (const skill of listDirs(join("plugins", plugin, "skills"))) {
     checkSkill(join("plugins", plugin, "skills", skill));
-    count++;
+    skillCount++;
   }
 }
 
@@ -94,4 +150,6 @@ if (errors.length > 0) {
   console.error(errors.map((error) => `✘ ${error}`).join("\n"));
   process.exit(1);
 }
-console.log(`✔ ${count} skill(s) checked`);
+console.log(
+  `✔ ${pluginCount} plugin manifest pair(s) and ${skillCount} skill(s) checked`,
+);
