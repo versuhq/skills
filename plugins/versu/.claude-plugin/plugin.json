@@ -1,0 +1,21 @@
+{
+  "name": "versu",
+  "version": "0.1.0",
+  "description": "Set up Versu releases in a project's CI/CD: release workflow, versu.config.js, publishing and snapshot builds",
+  "author": {
+    "name": "versuhq",
+    "url": "https://github.com/versuhq"
+  },
+  "homepage": "https://versuhq.github.io/tools/claude-code-skill",
+  "repository": "https://github.com/versuhq/skills",
+  "license": "MIT",
+  "keywords": [
+    "versu",
+    "versioning",
+    "release",
+    "ci",
+    "github-actions",
+    "semver",
+    "monorepo"
+  ]
+}
