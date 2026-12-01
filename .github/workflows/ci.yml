@@ -9,9 +9,6 @@ on:
 permissions:
   contents: read
 
-env:
-  ACTIONLINT_VERSION: 1.7.12
-
 jobs:
   check:
     name: Check
@@ -30,23 +27,26 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # shellcheck comes with the runner image; actionlint also uses it for
-      # the `run:` scripts it checks
-      - name: Install actionlint and Claude Code
-        run: |
-          mkdir -p "$HOME/.local/bin"
-          bash <(curl -fsSL "https://raw.githubusercontent.com/rhysd/actionlint/v${ACTIONLINT_VERSION}/scripts/download-actionlint.bash") "$ACTIONLINT_VERSION" "$HOME/.local/bin"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          npm i -g @anthropic-ai/claude-code
+      - name: Install Claude Code
+        run: npm i -g @anthropic-ai/claude-code
 
       - name: Check formatting
         run: npm run format:check
 
+      # shellcheck comes with the runner image
       - name: Lint shell scripts
         run: npm run lint:shell
 
+      # Same files as `npm run lint:actions`. The action's image bundles
+      # actionlint and shellcheck (for `run:` scripts); findings show up as
+      # annotations, on pushes as well as pull requests.
       - name: Lint workflows and templates
-        run: npm run lint:actions
+        uses: reviewdog/action-actionlint@v1
+        with:
+          actionlint_flags: .github/workflows/*.yml plugins/*/skills/*/templates/*.yml
+          reporter: github-annotations
+          filter_mode: nofilter # Every finding, not only those in changed lines
+          fail_level: any
 
       - name: Validate plugin and marketplace
         run: npm run lint:plugin
