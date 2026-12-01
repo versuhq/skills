@@ -3,9 +3,7 @@
 # at that tag. Can also be run by hand at a tag:
 #   gh workflow run publish.yml --ref <tag>
 #
-# This is the npm variant with trusted publishing (no npm token). For Maven
-# and Gradle, replace the setup and publish steps - see
-# references/publishing.md.
+# Publishes to npm with trusted publishing (no npm token).
 name: Publish
 
 on:

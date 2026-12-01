@@ -1,10 +1,9 @@
-// Checks what `claude plugin validate` leaves out, for every skill in
-// plugins/*/skills/*:
-// - SKILL.md frontmatter: `name` matches the folder and the Agent Skills
-//   format (lowercase letters, digits and hyphens, at most 64 characters),
-//   `description` is present and at most 1024 characters
-// - every bundled file path SKILL.md or a reference mentions exists
-// - every bundled file is mentioned somewhere (no orphans)
+// Checks the bundled files of every skill in plugins/*/skills/*, which the
+// Agent Skills validator (`npm run lint:spec`) leaves out:
+// - every bundled file path SKILL.md mentions exists
+// - every bundled file is mentioned in SKILL.md (no orphans)
+// - references stay one level deep: a reference doesn't point to other
+//   bundled files
 // - bundled scripts are executable
 import {
   accessSync,
@@ -16,8 +15,7 @@ import {
 } from "node:fs";
 import { join, relative } from "node:path";
 
-const BUNDLED_DIRS = ["references", "templates", "scripts"];
-const NAME_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const BUNDLED_DIRS = ["references", "assets", "scripts"];
 const PATH_PATTERN = new RegExp(
   `\\b(?:${BUNDLED_DIRS.join("|")})/[\\w./-]+\\w`,
   "g",
@@ -41,68 +39,39 @@ function listFiles(dir) {
     .filter((path) => statSync(path).isFile());
 }
 
-function parseFrontmatter(text) {
-  const match = text.match(/^---\n([\s\S]*?)\n---\n/);
-  if (!match) return null;
-  const fields = {};
-  for (const line of match[1].split("\n")) {
-    const field = line.match(/^([a-z-]+):\s*(.*)$/);
-    if (field)
-      fields[field[1]] = field[2].trim().replace(/^(["'])(.*)\1$/, "$2");
-  }
-  return fields;
+function mentionedPaths(file) {
+  return new Set(readFileSync(file, "utf8").match(PATH_PATTERN) ?? []);
 }
 
 function checkSkill(skillDir) {
-  const folder = skillDir.split("/").at(-1);
   const skillFile = join(skillDir, "SKILL.md");
   if (!existsSync(skillFile)) {
     fail(skillDir, "missing SKILL.md");
     return;
   }
 
-  const skillText = readFileSync(skillFile, "utf8");
-  const frontmatter = parseFrontmatter(skillText);
-  if (!frontmatter) {
-    fail(skillFile, "missing frontmatter");
-  } else {
-    const { name, description } = frontmatter;
-    if (name !== folder)
-      fail(skillFile, `name "${name}" doesn't match the folder "${folder}"`);
-    if (!name || name.length > 64 || !NAME_PATTERN.test(name)) {
-      fail(
-        skillFile,
-        `name "${name}" must be lowercase letters, digits and hyphens, at most 64 characters`,
-      );
+  const mentioned = mentionedPaths(skillFile);
+  for (const path of mentioned) {
+    if (!existsSync(join(skillDir, path))) {
+      fail(skillFile, `mentions ${path}, which doesn't exist`);
     }
-    if (!description) fail(skillFile, "missing description");
-    else if (description.length > 1024) {
+  }
+
+  for (const reference of listFiles(join(skillDir, "references"))) {
+    for (const path of mentionedPaths(reference)) {
       fail(
-        skillFile,
-        `description is ${description.length} characters (at most 1024)`,
+        relative(".", reference),
+        `points to ${path}; keep references one level deep and point to it from SKILL.md`,
       );
     }
   }
 
-  const bundled = BUNDLED_DIRS.flatMap((dir) => listFiles(join(skillDir, dir)));
-  const documents = [skillFile, ...listFiles(join(skillDir, "references"))];
-  const mentioned = new Set();
-  for (const document of documents) {
-    const paths = new Set(
-      readFileSync(document, "utf8").match(PATH_PATTERN) ?? [],
-    );
-    for (const path of paths) {
-      mentioned.add(path);
-      if (!existsSync(join(skillDir, path))) {
-        fail(relative(".", document), `mentions ${path}, which doesn't exist`);
-      }
-    }
-  }
-
-  for (const file of bundled) {
+  for (const file of listFiles(skillDir)) {
     const path = relative(skillDir, file);
-    if (!mentioned.has(path))
-      fail(relative(".", file), "isn't mentioned in SKILL.md or a reference");
+    if (!BUNDLED_DIRS.some((dir) => path.startsWith(`${dir}/`))) continue;
+    if (!mentioned.has(path)) {
+      fail(relative(".", file), "isn't mentioned in SKILL.md");
+    }
     if (path.startsWith("scripts/")) {
       try {
         accessSync(file, constants.X_OK);

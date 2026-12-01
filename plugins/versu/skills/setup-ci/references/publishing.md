@@ -4,7 +4,7 @@ Versu versions, tags and pushes. Publishing is a separate workflow that runs on 
 
 Rules for every variant:
 
-- `release.yml` checks out with a token that triggers workflows (`RELEASE_TOKEN` or a GitHub App token), or `publish.yml` never runs. See `github-action.md`.
+- `release.yml` checks out with a token that triggers workflows (`RELEASE_TOKEN` or a GitHub App token), or `publish.yml` never runs: tags pushed with the default `GITHUB_TOKEN` trigger no workflows.
 - Filter tags to the modules that are actually published, and repeat the filter in the job's `if:` so a manual `workflow_dispatch` run is accepted only at a matching tag.
 - In a monorepo, each tag triggers its own run, and runs for different tags run in parallel with no guaranteed order. If package B needs package A published first, the B run must wait for A or retry.
 - Reuse the project's existing build, publish and credential setup when it has one. Only the trigger changes.
@@ -22,7 +22,7 @@ For Gradle and Maven, the module name in the tag is the module's name (as report
 
 ## npm (trusted publishing)
 
-`templates/publish.yml`. The job needs `id-token: write` and `registry-url` on `setup-node`, and no npm token. On npmjs.com, add the repository and the workflow filename (`publish.yml`) as a trusted publisher in each package's settings. The package must already exist, so publish its first version by hand (or with a token).
+The npm publish template works as is. The job needs `id-token: write` and `registry-url` on `setup-node`, and no npm token. On npmjs.com, add the repository and the workflow filename (`publish.yml`) as a trusted publisher in each package's settings. The package must already exist, so publish its first version by hand (or with a token).
 
 Private workspaces (`"private": true`) aren't published. Leave them out of the tag filter, and out of GitHub releases with `exclude-from-release` if wanted.
 
@@ -30,7 +30,7 @@ If the project uses an `NPM_TOKEN` instead, keep it: add `env: NODE_AUTH_TOKEN: 
 
 ## Maven
 
-Keep the trigger and `if:` of `templates/publish.yml`, and replace its job body:
+Keep the trigger and `if:` of the npm publish template, and replace its job body:
 
 ```yaml
 jobs:
@@ -66,7 +66,7 @@ In a multi-module build, publish only the tagged module and what it needs: `mvn 
 
 ## Gradle
 
-Keep the trigger and `if:` of `templates/publish.yml`, and replace its job body:
+Keep the trigger and `if:` of the npm publish template, and replace its job body:
 
 ```yaml
 jobs:
