@@ -60,7 +60,7 @@ jobs:
 
       - name: Release
         id: versu
-        uses: versuhq/versu@v5 # ADAPT: current major
+        uses: versuhq/versu@v6 # ADAPT: current major
         with:
           dry-run: ${{ inputs.dry-run == true }}
           strip-module-prefix: true # ADAPT: from the tag style (single module only)

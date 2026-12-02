@@ -66,7 +66,7 @@ jobs:
       # prepare saves it in the release state and finalize reuses it
       - name: Prepare release
         id: prepare
-        uses: versuhq/versu@v5 # ADAPT: current major
+        uses: versuhq/versu@v6 # ADAPT: current major
         with:
           mode: prepare
           dry-run: ${{ inputs.dry-run == true }}
@@ -87,7 +87,7 @@ jobs:
       - name: Finalize release
         id: versu
         if: steps.prepare.outputs.bumped == 'true' && inputs.dry-run != true
-        uses: versuhq/versu@v5 # ADAPT: current major
+        uses: versuhq/versu@v6 # ADAPT: current major
         with:
           mode: finalize
           create-releases: true # ADAPT: drop when no GitHub releases

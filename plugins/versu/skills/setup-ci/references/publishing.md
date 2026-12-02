@@ -28,6 +28,20 @@ Private workspaces (`"private": true`) aren't published. Leave them out of the t
 
 If the project uses an `NPM_TOKEN` instead, keep it: add `env: NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}` to the publish step and drop `id-token: write`.
 
+With `tag-prereleases`, pre-release tags (`v1.2.0-rc.1`) match the same filter and get publish runs too. Publish them under a dist-tag other than `latest`, so a plain install keeps getting the stable version:
+
+```yaml
+- name: Publish
+  env:
+    TAG: ${{ github.ref_name }}
+  run: |
+    version="${TAG##*@}" # @acme/core@1.2.0-rc.1 -> 1.2.0-rc.1
+    case "$version" in
+      *-*) npm publish --access public --tag next ;;
+      *) npm publish --access public ;;
+    esac
+```
+
 ## Maven
 
 Keep the trigger and `if:` of the npm publish template, and replace its job body:
@@ -95,6 +109,48 @@ jobs:
 
 In a multi-module build, publish only the tagged module: `./gradlew :<module path>:publish`. Look for the `maven-publish` / `com.vanniktech.maven.publish` setup in the build files to see which task and properties the project uses.
 
+## Files attached to GitHub releases (draft releases)
+
+When the publish job uploads files to the release (installers, binaries), set `create-releases: true` and `draft-releases: true` on the release step, plus `release-name` if the tag isn't a good title. The publish job uploads its files, then publishes the draft. Until then the release stays hidden from anything that reads the repository's releases, such as an auto-updater.
+
+Versu pushes all the tags before it creates the drafts, so the publish job waits for its draft first:
+
+```yaml
+jobs:
+  publish:
+    name: Publish
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v') # same patterns as the trigger
+    permissions:
+      contents: write # Upload files and publish the release
+    steps:
+      - uses: actions/checkout@v7
+      - name: Wait for the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          for i in $(seq 30); do
+            gh release view "$TAG" > /dev/null 2>&1 && exit 0
+            sleep 10
+          done
+          echo "No release for $TAG after 5 minutes" >&2
+          exit 1
+      # The project's build, e.g. npm ci && npm run dist
+      - run: npm ci && npm run dist
+      - name: Upload the files and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release upload "$TAG" dist/* --clobber
+          gh release edit "$TAG" --draft=false
+```
+
+Files built on macOS or Windows need their own jobs on those runners. Each uploads its files, and one last job that needs them all publishes the release.
+
 ## GitHub releases instead of tags
 
 To publish on `on: release` (types: `published`) instead of on tag pushes: set `create-releases: true` on the release step, and pass a triggering token as `github-token`. The publish job then reads the tag from `github.event.release.tag_name`. Tag pushes are simpler and work without releases, so prefer them unless the project already publishes on releases.
+
+With `draft-releases`, the `published` event fires when the draft is published, not when Versu creates it. Whoever publishes it must use a triggering token too, since a draft published with `GITHUB_TOKEN` starts no workflow.

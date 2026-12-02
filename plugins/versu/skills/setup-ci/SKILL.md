@@ -86,7 +86,7 @@ Ask in one batch. Lead with the recommended option. Skip any question that detec
    - _Manual run (recommended)_: `workflow_dispatch` with a `dry-run` input. Releases are deliberate.
    - _Every push to the default branch_: continuous releases.
 2. **After the release** (several may apply). Offer only the options that fit the build system:
-   - Create GitHub releases (`create-releases: true`).
+   - Create GitHub releases (`create-releases: true`). If the publish job attaches files to the release (installers, binaries, anything an auto-updater downloads), create them as drafts (`draft-releases: true`), so each one appears only once its files are uploaded.
    - Publish to npm, to Maven Central or a Maven repository, or with Gradle (`publish`).
    - Nothing beyond the tags.
 3. **Check before tagging.**
@@ -97,6 +97,8 @@ Ask in one batch. Lead with the recommended option. Skip any question that detec
    - _Code changes only_: `docs`, `test`, `chore`, `style`, `ci` and `build` don't bump.
 
 Optional fifth question, when the project publishes or builds artifacts: **snapshot or pre-release builds on pull requests**. These compute the next version (with `-SNAPSHOT` for Maven and Gradle, or a timestamped pre-release for npm) without tagging or pushing.
+
+Optional sixth question, when the project ships release candidates or betas to its users: **tagged pre-releases**. The release workflow can then release `1.2.0-rc.1` with a tag, a GitHub release marked as a pre-release, and a publish run, like a stable version. Each later rc run raises only the counter (`rc.2`), unless a new change needs a bigger bump.
 
 ## 4. Generate
 
@@ -126,7 +128,9 @@ Maven and Gradle projects without TypeScript get `versu.config.js`: a `.ts` file
 - Gradle: add `actions/setup-java` before the Versu step, with the distribution and version the project uses.
 - Two-stage: the "build and test" step runs the project's real commands. Look for them in existing CI workflows, `package.json` scripts, `mvn -B verify`, or `./gradlew build`. Build outputs must be git-ignored, or they end up in the release commit.
 - Publishing triggered by tags: the checkout uses `token: ${{ secrets.RELEASE_TOKEN }}`, because tags pushed with the default `GITHUB_TOKEN` trigger no workflows. With no publishing, drop the token line.
-- `create-releases: true` when chosen. Use `exclude-from-release` for modules that shouldn't get one (for example a private monorepo root).
+- `create-releases: true` when chosen. Use `exclude-from-release` for modules that shouldn't get one (for example a private monorepo root). Set `release-name` when the tag makes a poor title (for example `Acme {version}`).
+- Draft releases: add `draft-releases: true`, and have the publish job wait for its draft, upload its files and publish it (`references/publishing.md`).
+- Tagged pre-releases: add a `prerelease-id` string input to `workflow_dispatch` (empty for a stable release) and pass `prerelease-mode: ${{ inputs.prerelease-id != '' }}`, `prerelease-id: ${{ inputs.prerelease-id }}` and `tag-prereleases: true` to the Versu step (`prepare` in two-stage). npm projects publish pre-releases under a dist-tag such as `next` (`references/publishing.md`).
 - Push trigger: keep the `if:` guard that skips Versu's own `chore(release): …` commits. With `RELEASE_TOKEN`, the release commit's push would otherwise start another run.
 
 **`publish.yml`**: `assets/publish.yml` is the npm variant. Read `references/publishing.md` for tag filters and for the Maven and Gradle job bodies that replace it.

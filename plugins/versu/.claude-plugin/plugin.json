@@ -1,6 +1,6 @@
 {
   "name": "versu",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Set up Versu releases in a project's CI/CD: release workflow, versu.config.js, publishing and snapshot builds",
   "author": {
     "name": "versuhq",
