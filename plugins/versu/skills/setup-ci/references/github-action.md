@@ -23,19 +23,22 @@ All inputs are strings. Pass booleans from expressions as `${{ expr == true }}` 
 | `commit-release-notes`   | `false`                              |                                                                                                                                                                                                           |
 | `create-releases`        | `false`                              | One GitHub release per created tag (`full`/`finalize`). Needs `contents: write`.                                                                                                                          |
 | `exclude-from-release`   | empty                                | Module names (comma or newline separated) that get no GitHub release. They still get tags.                                                                                                                |
+| `draft-releases`         | `false`                              | Create the GitHub releases as drafts, for the publish job to publish once it has uploaded its files. See `publishing.md`.                                                                                 |
+| `release-name`           | `{tag}`                              | Release title template with `{tag}`, `{version}` and `{module}`, for example `Acme {version}`. An unknown placeholder fails the run.                                                                      |
 | `github-token`           | `github.token`                       | Token for creating releases. Releases created with the default token trigger no `on: release` workflows.                                                                                                  |
 | `prerelease-mode`        | `false`                              | Pre-release versions.                                                                                                                                                                                     |
 | `prerelease-id`          | `alpha`                              |                                                                                                                                                                                                           |
 | `bump-unchanged`         | `false`                              | In prerelease mode, bump modules even when nothing changed.                                                                                                                                               |
 | `timestamp-versions`     | `false`                              | Timestamp pre-release identifiers. Needs `prerelease-mode`.                                                                                                                                               |
-| `add-build-metadata`     | `false`                              | `+<short sha>`.                                                                                                                                                                                           |
+| `tag-prereleases`        | `false`                              | Tag pre-release versions too (`1.2.0-rc.1`), so they get GitHub releases (marked as pre-releases) and publish runs. `-SNAPSHOT` versions are never tagged.                                                |
+| `add-build-metadata`     | `false`                              | `+<short sha>` on the versions that change. Can't be combined with `append-snapshot` when the adapter supports snapshots.                                                                                 |
 | `append-snapshot`        | `false`                              | `-SNAPSHOT` (Maven, Gradle).                                                                                                                                                                              |
 
-In two-stage releases, set everything that shapes the files or tag names (tag inputs, filenames, prerelease, adapter, changelog and notes switches) on **prepare** only. `finalize` reuses the values saved in the state. Git-related inputs (`push-changes`, `create-tags`, `commit-release-notes`, `create-releases`, `exclude-from-release`, `github-token`) go on **finalize**.
+In two-stage releases, set everything that shapes the files or tag names (tag inputs, `tag-prereleases`, filenames, prerelease, adapter, changelog and notes switches) on **prepare** only. `finalize` reuses the values saved in the state. Git-related inputs (`push-changes`, `create-tags`, `commit-release-notes`, `create-releases`, `exclude-from-release`, `draft-releases`, `release-name`, `github-token`) go on **finalize**.
 
 ## Outputs
 
-`bumped` (`true`/`false`), `changed-modules` (JSON: `id`, `name`, `path`, `from`, `to`, `bumpType`, `tagName`), `discovered-modules`, `created-tags` (`moduleId`, `tag`), `changelog-paths`, `release-notes-paths`, `created-releases` (`moduleId`, `tag`, `url`), `state-file` (prepare only).
+`bumped` (`true`/`false`), `changed-modules` (JSON: `id`, `name`, `path`, `from`, `to`, `bumpType`, `tagName`), `discovered-modules`, `created-tags` (`moduleId`, `tag`), `changelog-paths`, `release-notes-paths`, `created-releases` (`moduleId`, `tag`, `id`, `url`, `draft`), `state-file` (prepare only). A draft's `url` only works until the draft is published. Its `id` and `tag` stay the same.
 
 In `prepare`, `changed-modules` is already the plan: use it to drive version-dependent steps between the stages.
 
@@ -74,12 +77,14 @@ In `prepare`, `changed-modules` is already the plan: use it to drive version-dep
 
 ## Troubleshooting
 
-| Symptom                               | Cause                                                                                                                   |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Nothing bumped                        | No Conventional Commits since the last tag, or the tag style doesn't match the existing tags, so the baseline is wrong. |
-| Versions start from the whole history | No tag matches the configured tag style.                                                                                |
-| No adapter found, or the wrong one    | Plugin not installed in the job, or several build systems match (set `adapter`).                                        |
-| `finalize`: HEAD moved                | A step between the stages committed. Only change files between the stages.                                              |
-| `finalize`: versions don't match      | A step between the stages rewrote a version (for example `npm version`).                                                |
-| Push rejected                         | Protected branch. See above.                                                                                            |
-| `publish.yml` never runs              | The release checkout uses the default `GITHUB_TOKEN`, or the tag filter doesn't match the tag names.                    |
+| Symptom                                                    | Cause                                                                                                                      |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Nothing bumped                                             | No Conventional Commits since the last tag, or the tag style doesn't match the existing tags, so the baseline is wrong.    |
+| Versions start from the whole history                      | No tag matches the configured tag style.                                                                                   |
+| No adapter found, or the wrong one                         | Plugin not installed in the job, or several build systems match (set `adapter`).                                           |
+| `finalize`: HEAD moved                                     | A step between the stages committed. Only change files between the stages.                                                 |
+| `finalize`: versions don't match                           | A step between the stages rewrote a version (for example `npm version`).                                                   |
+| Push rejected                                              | Protected branch. See above.                                                                                               |
+| `publish.yml` never runs                                   | The release checkout uses the default `GITHUB_TOKEN`, or the tag filter doesn't match the tag names.                       |
+| `… would give …, a lower version`                          | `prerelease-id` sorts before the current one (for example `beta` after `rc`). Use a later id, or release a stable version. |
+| `append-snapshot and add-build-metadata can't be combined` | Both are set and the adapter supports snapshots. Drop `add-build-metadata`. Snapshots are already unique per build.        |

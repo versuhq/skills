@@ -39,7 +39,7 @@ jobs:
 
       - name: Compute snapshot versions
         id: versu
-        uses: versuhq/versu@v5 # ADAPT: current major
+        uses: versuhq/versu@v6 # ADAPT: current major
         with:
           mode: prepare # Writes versions only; no git operations
           bump-unchanged: true
