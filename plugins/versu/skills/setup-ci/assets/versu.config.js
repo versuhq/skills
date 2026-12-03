@@ -6,7 +6,7 @@
 /** @type {import("@versu/core").VersuConfig} */
 export default {
   // Loaded explicitly instead of scanning node_modules
-  plugins: ["@versu/plugin-node"], // ADAPT: @versu/plugin-maven, @versu/plugin-gradle
+  plugins: ["@versu/plugin-node"], // ADAPT: @versu/plugin-maven, @versu/plugin-gradle, @versu/plugin-python
 
   // ADAPT: only for "code changes only" - drop this block to keep Versu's
   // defaults (every commit type bumps at least a patch).

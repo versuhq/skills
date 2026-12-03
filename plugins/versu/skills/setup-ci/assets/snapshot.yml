@@ -34,8 +34,12 @@ jobs:
       #     distribution: temurin
       #     java-version: 21
 
+      # ADAPT: Python with uv.lock (or `pipx install poetry` for poetry.lock)
+      # - name: Install uv
+      #   uses: astral-sh/setup-uv@v7
+
       - name: Install Versu plugin
-        run: npm i -g @versu/plugin-node # ADAPT: @versu/plugin-maven, @versu/plugin-gradle
+        run: npm i -g @versu/plugin-node # ADAPT: @versu/plugin-maven, @versu/plugin-gradle, @versu/plugin-python
 
       - name: Compute snapshot versions
         id: versu
@@ -50,6 +54,11 @@ jobs:
           # ADAPT: npm - a unique pre-release per run instead of -SNAPSHOT
           # prerelease-mode: true
           # prerelease-id: pr${{ github.event.pull_request.number }}
+          # timestamp-versions: true
+          # ADAPT: Python - a timestamped dev release (PEP 440 accepts only
+          # alpha, beta, rc and dev identifiers), e.g. 1.2.0.dev202612031430
+          # prerelease-mode: true
+          # prerelease-id: dev
           # timestamp-versions: true
           # Same tag style as release.yml, so the last release is found
           strip-module-prefix: true # ADAPT

@@ -1,6 +1,6 @@
 ---
 name: setup-ci
-description: Set up Versu (versuhq/versu) to version and release a project from CI/CD on GitHub Actions - writes the release workflow, the Versu config file (versu.config.js, or .ts for TypeScript projects), and optional publish and snapshot workflows, matched to the project's build system (Node, Maven, Gradle), tag style and release process. Use when the user wants to add Versu to CI, automate semantic versioning, changelogs, tags or GitHub releases with Versu, publish packages after a Versu release, migrate from semantic-release, changesets or release-please to Versu, or fix or extend an existing Versu workflow.
+description: Set up Versu (versuhq/versu) to version and release a project from CI/CD on GitHub Actions - writes the release workflow, the Versu config file (versu.config.js, or .ts for TypeScript projects), and optional publish and snapshot workflows, matched to the project's build system (Node, Python, Maven, Gradle), tag style and release process. Use when the user wants to add Versu to CI, automate semantic versioning, changelogs, tags or GitHub releases with Versu, publish packages after a Versu release, migrate from semantic-release, changesets or release-please to Versu, or fix or extend an existing Versu workflow.
 license: MIT
 compatibility: Targets GitHub Actions. Needs bash and git, and network access to look up the current action versions.
 ---
@@ -41,13 +41,16 @@ Then read the result like this:
 | Found                                                       | Plugin                         | Job needs                                                            |
 | ----------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------------- |
 | `package.json` (npm/yarn/pnpm workspaces or single package) | `@versu/plugin-node`           | Node                                                                 |
+| `pyproject.toml` (uv workspace or single project)           | `@versu/plugin-python`         | Node, plus uv or Poetry when `uv.lock` or `poetry.lock` exists       |
 | `pom.xml`                                                   | `@versu/plugin-maven`          | Node only (reads the POMs, doesn't run Maven)                        |
 | `settings.gradle(.kts)` / `build.gradle(.kts)`              | `@versu/plugin-gradle`         | Node, **a JDK and `./gradlew`** (it runs Gradle to read the project) |
 | `project-information.json` and no other match               | none (built-in manual adapter) | Node                                                                 |
 
-If more than one matches (for example a Gradle project with a `package.json` for tooling), ask which one owns the versions, and set the `adapter` input (`node`, `maven` or `gradle`) so detection can't pick the other one.
+If more than one matches (for example a Gradle project with a `package.json` for tooling), ask which one owns the versions, and set the `adapter` input (`node`, `python`, `maven` or `gradle`) so detection can't pick the other one.
 
 Gradle: every module's version must be in the **root** `gradle.properties` (`version=` for the root, `<module>.version=` for submodules, with `:` replaced by `-`, as in `lib-utils.version`). If the keys are missing, tell the user what to add. Without `gradlew`, the plugin can't run.
+
+Python: the plugin writes the version where `version:` in the detection output says it lives. A `static` version, a Hatch version file and a `[tool.poetry]` version all work. With `hatch-vcs` or another dynamic version, or a `setup.py` project, Versu can't write versions: suggest a static `[project] version` or a Hatch version file. Versu never tags a version it can't write, so without that change it can't release the project: tell the user so. Members of a uv workspace each get their own version. A virtual workspace root (`version: none`) has none. Pre-release identifiers must be `alpha`, `beta`, `rc` or `dev`, because PEP 440 has no others. With `uv.lock` or `poetry.lock`, install uv (`astral-sh/setup-uv`) or Poetry (`pipx install poetry`) in the job before Versu, so the plugin can re-lock after a bump.
 
 **Modules and tag style.** Versu names tags `<module>@<prefix><version>`, or `<prefix><version>` with `strip-module-prefix` (single-module projects only). Match the existing tags so Versu finds the last release:
 
@@ -66,7 +69,7 @@ With no tags at all, the first release reads the whole history. If the user want
 
 **Other release tooling or existing workflows.** If semantic-release, changesets, release-please or similar are configured, ask whether Versu replaces them. If a workflow already publishes on tags, reuse its build and publish steps instead of writing new ones.
 
-**Toolchain.** Reuse `.nvmrc` / `.node-version` (`node-version-file:`) and `.java-version` / `.tool-versions` when present. Otherwise use Node 24 (Versu's minimum).
+**Toolchain.** Reuse `.nvmrc` / `.node-version` (`node-version-file:`), `.python-version` (read by `astral-sh/setup-uv`, or `actions/setup-python` with `python-version-file:`) and `.java-version` / `.tool-versions` when present. Otherwise use Node 24 (Versu's minimum).
 
 ## 2. Resolve action versions
 
@@ -76,7 +79,7 @@ Don't trust the majors in the templates blindly. Find the current major of each 
 git ls-remote --tags --refs https://github.com/versuhq/versu 'v*' | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+$' | sort -V | tail -1
 ```
 
-Do the same for `actions/checkout`, `actions/setup-node` and `actions/setup-java` when you use them. If the network is unavailable, use the majors the repository's existing workflows already use, then the ones in the templates.
+Do the same for `actions/checkout`, `actions/setup-node`, `actions/setup-java`, `actions/setup-python` and `astral-sh/setup-uv` when you use them. `pypa/gh-action-pypi-publish` is pinned by its `release/v1` branch instead. If the network is unavailable, use the majors the repository's existing workflows already use, then the ones in the templates.
 
 ## 3. Decide with the user
 
@@ -87,7 +90,7 @@ Ask in one batch. Lead with the recommended option. Skip any question that detec
    - _Every push to the default branch_: continuous releases.
 2. **After the release** (several may apply). Offer only the options that fit the build system:
    - Create GitHub releases (`create-releases: true`). If the publish job attaches files to the release (installers, binaries, anything an auto-updater downloads), create them as drafts (`draft-releases: true`), so each one appears only once its files are uploaded.
-   - Publish to npm, to Maven Central or a Maven repository, or with Gradle (`publish`).
+   - Publish to npm, to PyPI, to Maven Central or a Maven repository, or with Gradle (`publish`).
    - Nothing beyond the tags.
 3. **Check before tagging.**
    - _Two-stage (recommended when the project has a build or tests)_: `prepare` writes versions and changelogs, the job builds and tests the bumped tree (and regenerates anything that embeds the version), then `finalize` commits, pushes and tags. If the build fails, nothing is pushed.
@@ -96,7 +99,7 @@ Ask in one batch. Lead with the recommended option. Skip any question that detec
    - _Versu's defaults_: every commit type bumps at least a patch (`feat` minor, breaking changes major), including `docs`, `chore`, `ci`, `test`, `style` and `build`.
    - _Code changes only_: `docs`, `test`, `chore`, `style`, `ci` and `build` don't bump.
 
-Optional fifth question, when the project publishes or builds artifacts: **snapshot or pre-release builds on pull requests**. These compute the next version (with `-SNAPSHOT` for Maven and Gradle, or a timestamped pre-release for npm) without tagging or pushing.
+Optional fifth question, when the project publishes or builds artifacts: **snapshot or pre-release builds on pull requests**. These compute the next version (with `-SNAPSHOT` for Maven and Gradle, a timestamped pre-release for npm, or a timestamped `dev` release for Python, such as `1.2.0.dev202612031430`) without tagging or pushing.
 
 Optional sixth question, when the project ships release candidates or betas to its users: **tagged pre-releases**. The release workflow can then release `1.2.0-rc.1` with a tag, a GitHub release marked as a pre-release, and a publish run, like a stable version. Each later rc run raises only the counter (`rc.2`), unless a new change needs a bigger bump.
 
@@ -115,7 +118,7 @@ If the project already has one (`config:` in the detection output), edit it in i
 | No TypeScript, `module-type` isn't `commonjs` | `versu.config.js`  | `assets/versu.config.js`                          |
 | No TypeScript, `module-type: commonjs`        | `versu.config.cjs` | `assets/versu.config.js`, with `module.exports =` |
 
-Maven and Gradle projects without TypeScript get `versu.config.js`: a `.ts` file there would show an unresolved `@versu/core` import in the editor, and the `.js` template's JSDoc type does no harm when the types are missing.
+Maven, Gradle and Python projects without TypeScript get `versu.config.js`: a `.ts` file there would show an unresolved `@versu/core` import in the editor, and the `.js` template's JSDoc type does no harm when the types are missing.
 
 - List the plugin(s) explicitly. This makes runs faster and more predictable than auto-discovery.
 - Add the `versioning` block only for the "code changes only" answer.
@@ -126,14 +129,15 @@ Maven and Gradle projects without TypeScript get `versu.config.js`: a `.ts` file
 - Single step: `assets/release.yml`. Two-stage: `assets/release-two-stage.yml`.
 - Fill in the toolchain setup, the plugin install, the tag inputs from step 1, and `adapter` if needed.
 - Gradle: add `actions/setup-java` before the Versu step, with the distribution and version the project uses.
-- Two-stage: the "build and test" step runs the project's real commands. Look for them in existing CI workflows, `package.json` scripts, `mvn -B verify`, or `./gradlew build`. Build outputs must be git-ignored, or they end up in the release commit.
+- Python with `uv.lock` or `poetry.lock`: uncomment the uv or Poetry install step, before the Versu step.
+- Two-stage: the "build and test" step runs the project's real commands. Look for them in existing CI workflows, `package.json` scripts, `uv sync --locked && uv run pytest`, `mvn -B verify`, or `./gradlew build`. Build outputs (`dist/`, `.venv/`) must be git-ignored, or they end up in the release commit.
 - Publishing triggered by tags: the checkout uses `token: ${{ secrets.RELEASE_TOKEN }}`, because tags pushed with the default `GITHUB_TOKEN` trigger no workflows. With no publishing, drop the token line.
 - `create-releases: true` when chosen. Use `exclude-from-release` for modules that shouldn't get one (for example a private monorepo root). Set `release-name` when the tag makes a poor title (for example `Acme {version}`).
 - Draft releases: add `draft-releases: true`, and have the publish job wait for its draft, upload its files and publish it (`references/publishing.md`).
-- Tagged pre-releases: add a `prerelease-id` string input to `workflow_dispatch` (empty for a stable release) and pass `prerelease-mode: ${{ inputs.prerelease-id != '' }}`, `prerelease-id: ${{ inputs.prerelease-id }}` and `tag-prereleases: true` to the Versu step (`prepare` in two-stage). npm projects publish pre-releases under a dist-tag such as `next` (`references/publishing.md`).
+- Tagged pre-releases: add a `prerelease-id` string input to `workflow_dispatch` (empty for a stable release) and pass `prerelease-mode: ${{ inputs.prerelease-id != '' }}`, `prerelease-id: ${{ inputs.prerelease-id }}` and `tag-prereleases: true` to the Versu step (`prepare` in two-stage). npm projects publish pre-releases under a dist-tag such as `next`. PyPI needs nothing extra, because pip and uv skip pre-releases unless asked (`references/publishing.md`).
 - Push trigger: keep the `if:` guard that skips Versu's own `chore(release): …` commits. With `RELEASE_TOKEN`, the release commit's push would otherwise start another run.
 
-**`publish.yml`**: `assets/publish.yml` is the npm variant. Read `references/publishing.md` for tag filters and for the Maven and Gradle job bodies that replace it.
+**`publish.yml`**: `assets/publish.yml` is the npm variant. Read `references/publishing.md` for tag filters and for the PyPI, Maven and Gradle job bodies that replace it.
 
 - Runs on the tags the release pushes, one run per tag, and checks out the tag.
 - Restrict the tag filter to the published modules: `v*` for a single module, or `"@scope/pkg@*"` per package in a monorepo.
@@ -165,6 +169,7 @@ Tell the user, briefly:
    - Add a `RELEASE_TOKEN` secret: a fine-grained personal access token with _Contents: read and write_ on the repository, or a GitHub App token. This is needed for tag-triggered publishing, and for pushing to a protected default branch.
    - If the default branch is protected (branch protection or rulesets), put the token's user or App on the bypass list. `GITHUB_TOKEN` can't push past required reviews or status checks.
    - npm trusted publishing: on npmjs.com, add the repository and `publish.yml` as a trusted publisher for each package. The package must already exist on npm, so publish its first version by hand.
+   - PyPI trusted publishing: on pypi.org, add the repository, `publish.yml` and the environment (if the job sets one) as a trusted publisher. For a project that isn't on PyPI yet, add it as a pending publisher.
    - Maven and Gradle publishing secrets (repository credentials, signing key) under the names the workflow uses.
    - For a `.ts` or `.mts` config, add `@versu/core` as a dev dependency with the project's package manager (for example `npm i -D @versu/core`), unless the detection output lists it. It provides the `VersuConfig` type, and `tsc` fails on the import without it when `tsconfig.json` includes the config file.
    - Remove the old release tooling, if they agreed to replace it.

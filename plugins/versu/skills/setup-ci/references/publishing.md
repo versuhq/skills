@@ -42,6 +42,46 @@ With `tag-prereleases`, pre-release tags (`v1.2.0-rc.1`) match the same filter a
     esac
 ```
 
+## PyPI (trusted publishing)
+
+Keep the trigger and `if:` of the npm publish template, and replace its job body:
+
+```yaml
+jobs:
+  publish:
+    name: Publish
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v') # same patterns as the trigger
+    # Optional. When set, the trusted publisher on PyPI must name it too
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write # PyPI trusted publishing (OIDC)
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      # The project's tests, e.g. uv run pytest
+      - run: |
+          uv sync --locked
+          uv run pytest
+      - run: uv build
+      - uses: pypa/gh-action-pypi-publish@release/v1
+```
+
+`pypa/gh-action-pypi-publish` is pinned by its `release/v1` branch, not by a `vN` tag. It uploads everything in `dist/` and needs no token. On pypi.org, add the repository, the workflow filename (`publish.yml`) and the environment (if any) as a trusted publisher in the project's settings. A project that doesn't exist on PyPI yet can use a pending publisher, so its first version can come from the workflow too.
+
+In a uv workspace, build only the package the tag names. `uv build --package` writes it to the workspace's `dist/`:
+
+```yaml
+- run: uv build --package "${TAG%@*}" # acme-core@1.2.3 -> acme-core
+  env:
+    TAG: ${{ github.ref_name }}
+```
+
+Poetry projects build with Poetry instead: `pipx install poetry`, then `poetry build` in the project's directory (`dist/` next to its `pyproject.toml`, which is where `packages-dir` must point).
+
+pip and uv skip pre-releases unless asked for them, so tagged pre-releases (`1.2.0rc1`) can go to PyPI like stable versions, with no extra step. PyPI rejects local versions (`1.2.0+build.5`), so don't combine publishing with `add-build-metadata`.
+
 ## Maven
 
 Keep the trigger and `if:` of the npm publish template, and replace its job body:
