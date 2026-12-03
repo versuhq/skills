@@ -50,13 +50,20 @@ jobs:
       #     distribution: temurin
       #     java-version: 21
 
+      # ADAPT: Python with uv.lock or poetry.lock - the plugin re-locks after a
+      # bump, and warns and skips the lockfile when the tool is missing
+      # - name: Install uv
+      #   uses: astral-sh/setup-uv@v7
+      # - name: Install Poetry
+      #   run: pipx install poetry
+
       - name: Configure Git identity
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: Install Versu plugin
-        run: npm i -g @versu/plugin-node # ADAPT: @versu/plugin-maven, @versu/plugin-gradle
+        run: npm i -g @versu/plugin-node # ADAPT: @versu/plugin-maven, @versu/plugin-gradle, @versu/plugin-python
 
       - name: Release
         id: versu
@@ -66,7 +73,7 @@ jobs:
           strip-module-prefix: true # ADAPT: from the tag style (single module only)
           tag-version-prefix: v # ADAPT: from the tag style
           create-releases: true # ADAPT: drop when no GitHub releases
-          # adapter: node # ADAPT: only when several build systems match
+          # adapter: node # ADAPT: only when several build systems match (node, maven, gradle, python)
 
       - name: Summary
         if: always() && steps.versu.outputs.bumped == 'true'

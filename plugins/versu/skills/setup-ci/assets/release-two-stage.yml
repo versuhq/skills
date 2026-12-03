@@ -52,6 +52,13 @@ jobs:
       #     distribution: temurin
       #     java-version: 21
 
+      # ADAPT: Python with uv.lock or poetry.lock - the plugin re-locks after a
+      # bump, and warns and skips the lockfile when the tool is missing
+      # - name: Install uv
+      #   uses: astral-sh/setup-uv@v7
+      # - name: Install Poetry
+      #   run: pipx install poetry
+
       - name: Configure Git identity
         run: |
           git config user.name "github-actions[bot]"
@@ -60,7 +67,7 @@ jobs:
       # Installed once for both stages: finalize reads the written versions
       # back through the plugin to check them against the plan
       - name: Install Versu plugin
-        run: npm i -g @versu/plugin-node # ADAPT: @versu/plugin-maven, @versu/plugin-gradle
+        run: npm i -g @versu/plugin-node # ADAPT: @versu/plugin-maven, @versu/plugin-gradle, @versu/plugin-python
 
       # Tag naming and everything that shapes the files is set here only:
       # prepare saves it in the release state and finalize reuses it
@@ -72,7 +79,7 @@ jobs:
           dry-run: ${{ inputs.dry-run == true }}
           strip-module-prefix: true # ADAPT: from the tag style (single module only)
           tag-version-prefix: v # ADAPT: from the tag style
-          # adapter: node # ADAPT: only when several build systems match
+          # adapter: node # ADAPT: only when several build systems match (node, maven, gradle, python)
 
       # Build outputs must be git-ignored, or finalize commits them
       - name: Build and test the release

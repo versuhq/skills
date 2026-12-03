@@ -97,10 +97,52 @@ else
   echo "gradle: no"
 fi
 
+# Prints a string key of [tool.hatch.version] in pyproject.toml
+hatch_version_key() {
+  awk -v key="$1" '
+    /^[[:space:]]*\[/ { in_table = ($0 ~ /^[[:space:]]*\[tool\.hatch\.version\][[:space:]]*(#.*)?$/) }
+    in_table && $0 ~ "^[[:space:]]*" key "[[:space:]]*=" {
+      sub(/^[^=]*=[[:space:]]*["\047]/, ""); sub(/["\047].*$/, ""); print; exit
+    }' pyproject.toml
+}
+
+if has pyproject.toml; then
+  echo "python: yes (pyproject.toml)"
+  grep -Eq '^[[:space:]]*\[tool\.uv\.workspace\]' pyproject.toml && echo "  workspaces: [tool.uv.workspace]"
+  backend=$(sed -nE 's/^[[:space:]]*build-backend[[:space:]]*=[[:space:]]*["'"'"']([^"'"'"']+)["'"'"'].*/\1/p' pyproject.toml | head -1)
+  echo "  build-backend: ${backend:-none}"
+  # Where the version lives decides whether the plugin can write it
+  if grep -Eq '^[[:space:]]*dynamic[[:space:]]*=.*["'"'"']version["'"'"']' pyproject.toml; then
+    if grep -Eq '^[[:space:]]*\[tool\.hatch\.version\]' pyproject.toml; then
+      if hatch_version_key source | grep -q '^vcs$'; then
+        echo "  version: dynamic (hatch-vcs, from git tags)"
+      else
+        echo "  version: dynamic (hatch file: $(hatch_version_key path))"
+      fi
+    elif grep -Eq '^[[:space:]]*\[tool\.poetry\]' pyproject.toml; then
+      echo "  version: dynamic ([tool.poetry] version)"
+    else
+      echo "  version: dynamic (other backend)"
+    fi
+  elif grep -Eq '^[[:space:]]*version[[:space:]]*=' pyproject.toml; then
+    echo "  version: static"
+  else
+    echo "  version: none (virtual workspace root or undeclared)"
+  fi
+  for lock in uv.lock poetry.lock pdm.lock; do
+    has "$lock" && echo "  lockfile: $lock"
+  done
+  count=$(find . -name pyproject.toml -not -path '*/.venv/*' -not -path '*/node_modules/*' -not -path './pyproject.toml' 2>/dev/null | wc -l | tr -d ' ')
+  echo "  nested-pyproject.toml: $count"
+else
+  echo "python: no"
+fi
+has setup.py && echo "setup.py: present (not supported by the Python plugin)"
+
 has project-information.json && echo "manual-adapter: project-information.json present"
 
 section "toolchain-files"
-for f in .nvmrc .node-version .java-version .tool-versions .sdkmanrc; do
+for f in .nvmrc .node-version .python-version .java-version .tool-versions .sdkmanrc; do
   has "$f" && echo "$f: $(head -1 "$f")"
 done
 true
