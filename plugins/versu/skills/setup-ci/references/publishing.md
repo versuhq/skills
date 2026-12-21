@@ -1,24 +1,24 @@
 # Publishing after a Versu release
 
-Versu versions, tags and pushes. Publishing is a separate workflow that runs on the tags the release pushes. This keeps each package's publish tied to exactly one tag, and the tag's checkout already holds the released versions.
+Versu versions, tags and pushes. Publishing is a separate workflow, `publish.yml`, that the release job dispatches once per tag it creates, at that tag. This keeps each package's publish tied to exactly one tag, and the tag's checkout already holds the released versions. Dispatches are the only runs the default `GITHUB_TOKEN` can start, so this needs no secret.
 
 Rules for every variant:
 
-- `release.yml` checks out with a token that triggers workflows (`RELEASE_TOKEN` or a GitHub App token), or `publish.yml` never runs: tags pushed with the default `GITHUB_TOKEN` trigger no workflows.
-- Filter tags to the modules that are actually published, and repeat the filter in the job's `if:` so a manual `workflow_dispatch` run is accepted only at a matching tag.
-- In a monorepo, each tag triggers its own run, and runs for different tags run in parallel with no guaranteed order. If package B needs package A published first, the B run must wait for A or retry.
+- `publish.yml` runs on `workflow_dispatch` only. `release.yml` needs `actions: write` and its "Dispatch publishing" step, which runs `gh workflow run publish.yml --ref <tag>` for each entry of `created-tags`. Don't add an `on: push: tags` trigger as well, or a release made with a token would publish every tag twice.
+- Restrict the job's `if:` to the tags of the modules that are actually published. Release dispatches for other modules' tags, and manual runs anywhere else, are then skipped.
+- In a monorepo, each tag gets its own run, and runs for different tags run in parallel with no guaranteed order. If package B needs package A published first, the B run must wait for A or retry.
 - Reuse the project's existing build, publish and credential setup when it has one. Only the trigger changes.
 - Don't create secrets. List the ones the workflow expects in the hand-off.
 
 ## Tag patterns
 
-| Project                   | Tag                | `on.push.tags`               | Module from the tag        |
-| ------------------------- | ------------------ | ---------------------------- | -------------------------- |
-| Single module, `v` prefix | `v1.2.3`           | `"v*"`                       |                            |
-| Monorepo                  | `@acme/core@1.2.3` | `"@acme/core@*"` per package | `${TAG%@*}` → `@acme/core` |
-| Monorepo, `v` prefix      | `core@v1.2.3`      | `"core@v*"`                  | `${TAG%@*}` → `core`       |
+| Project                   | Tag                | Job `if:`                                    | Module from the tag        |
+| ------------------------- | ------------------ | -------------------------------------------- | -------------------------- |
+| Single module, `v` prefix | `v1.2.3`           | `startsWith(github.ref, 'refs/tags/v')`      |                            |
+| Monorepo                  | `@acme/core@1.2.3` | `startsWith(github.ref_name, '@acme/core@')` | `${TAG%@*}` → `@acme/core` |
+| Monorepo, `v` prefix      | `core@v1.2.3`      | `startsWith(github.ref_name, 'core@v')`      | `${TAG%@*}` → `core`       |
 
-For Gradle and Maven, the module name in the tag is the module's name (as reported in `changed-modules`), not the Gradle path. Check the dry run's planned tag names before writing filters.
+A monorepo needs one check per published package, joined with `||`. The single-module check uses `github.ref`, so a manual run on a branch named `v…` is skipped too. For Gradle and Maven, the module name in the tag is the module's name (as reported in `changed-modules`), not the Gradle path. Check the dry run's planned tag names before writing the checks.
 
 ## npm (trusted publishing)
 
@@ -51,7 +51,7 @@ jobs:
   publish:
     name: Publish
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v') # same patterns as the trigger
+    if: startsWith(github.ref, 'refs/tags/v') # same check as the npm template
     # Optional. When set, the trusted publisher on PyPI must name it too
     environment: pypi
     permissions:
@@ -91,7 +91,7 @@ jobs:
   publish:
     name: Publish
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v') # same patterns as the trigger
+    if: startsWith(github.ref, 'refs/tags/v') # same check as the npm template
     permissions:
       contents: read
     steps:
@@ -127,7 +127,7 @@ jobs:
   publish:
     name: Publish
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v') # same patterns as the trigger
+    if: startsWith(github.ref, 'refs/tags/v') # same check as the npm template
     permissions:
       contents: read
     steps:
@@ -153,14 +153,14 @@ In a multi-module build, publish only the tagged module: `./gradlew :<module pat
 
 When the publish job uploads files to the release (installers, binaries), set `create-releases: true` and `draft-releases: true` on the release step, plus `release-name` if the tag isn't a good title. The publish job uploads its files, then publishes the draft. Until then the release stays hidden from anything that reads the repository's releases, such as an auto-updater.
 
-Versu pushes all the tags before it creates the drafts, so the publish job waits for its draft first:
+The release job dispatches publishing only after Versu has created the drafts, so the draft is normally there when the job starts. The wait step covers the setups that publish on tag pushes instead (see the last section), where Versu pushes all the tags before it creates the drafts:
 
 ```yaml
 jobs:
   publish:
     name: Publish
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v') # same patterns as the trigger
+    if: startsWith(github.ref, 'refs/tags/v') # same check as the npm template
     permissions:
       contents: write # Upload files and publish the release
     steps:
@@ -189,8 +189,11 @@ jobs:
 
 Files built on macOS or Windows need their own jobs on those runners. Each uploads its files, and one last job that needs them all publishes the release.
 
-## GitHub releases instead of tags
+## Tag pushes or GitHub releases instead of dispatch
 
-To publish on `on: release` (types: `published`) instead of on tag pushes: set `create-releases: true` on the release step, and pass a triggering token as `github-token`. The publish job then reads the tag from `github.event.release.tag_name`. Tag pushes are simpler and work without releases, so prefer them unless the project already publishes on releases.
+Keep these only when the project already publishes on `on: push: tags` or `on: release` and wants to stay that way. Tags pushed, and releases created, with the default `GITHUB_TOKEN` start no workflows, so both need the release job to use a token (a GitHub App token, as in "Tokens and triggers" of the action reference) and drop its "Dispatch publishing" step:
 
-With `draft-releases`, the `published` event fires when the draft is published, not when Versu creates it. Whoever publishes it must use a triggering token too, since a draft published with `GITHUB_TOKEN` starts no workflow.
+- **Tag pushes**: pass the token to `actions/checkout` (`token:`). Add the tag filter to `on.push.tags`, with the same patterns as the job's `if:` (`"v*"`, `"@acme/core@*"`). Versu pushes one tag at a time, dependencies first, so each tag gets its own run.
+- **Releases** (`on: release`, types: `published`): set `create-releases: true` and pass the token as `github-token`. The publish job reads the tag from `github.event.release.tag_name`. With `draft-releases`, the event fires when the draft is published, not when Versu creates it. Whoever publishes it must use a token too, since a draft published with `GITHUB_TOKEN` starts no workflow.
+
+Dispatch is the default because it needs no secret.

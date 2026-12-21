@@ -25,7 +25,7 @@ All inputs are strings. Pass booleans from expressions as `${{ expr == true }}` 
 | `exclude-from-release`   | empty                                | Module names (comma or newline separated) that get no GitHub release. They still get tags.                                                                                                                |
 | `draft-releases`         | `false`                              | Create the GitHub releases as drafts, for the publish job to publish once it has uploaded its files. See `publishing.md`.                                                                                 |
 | `release-name`           | `{tag}`                              | Release title template with `{tag}`, `{version}` and `{module}`, for example `Acme {version}`. An unknown placeholder fails the run.                                                                      |
-| `github-token`           | `github.token`                       | Token for creating releases. Releases created with the default token trigger no `on: release` workflows.                                                                                                  |
+| `github-token`           | `github.token`                       | Token for creating releases. Releases created with the default token start no `on: release` workflows.                                                                                                    |
 | `prerelease-mode`        | `false`                              | Pre-release versions.                                                                                                                                                                                     |
 | `prerelease-id`          | `alpha`                              | Python: `alpha`, `beta`, `rc` or `dev` only (PEP 440).                                                                                                                                                    |
 | `bump-unchanged`         | `false`                              | In prerelease mode, bump modules even when nothing changed.                                                                                                                                               |
@@ -45,7 +45,7 @@ In `prepare`, `changed-modules` is already the plan: use it to drive version-dep
 ## Job requirements
 
 - `actions/checkout` with `fetch-depth: 0`. Commit analysis needs the full history and tags.
-- `permissions: contents: write` to push and to create releases.
+- `permissions: contents: write` to push and to create releases, plus `actions: write` to dispatch `publish.yml`.
 - A git identity. The action doesn't set one:
   ```yaml
   - run: |
@@ -58,22 +58,46 @@ In `prepare`, `changed-modules` is already the plan: use it to drive version-dep
 
 ## Tokens and triggers
 
-- Pushes and releases made with the default `GITHUB_TOKEN` **don't trigger workflows**. To run `publish.yml` on the release's tags, check out with a token that does: a fine-grained PAT (Contents: read and write) stored as `RELEASE_TOKEN`, or a GitHub App token, for example:
+- Pushes, tags and releases made with the default `GITHUB_TOKEN` **start no workflows**. Dispatches are the exception (`workflow_dispatch`, `repository_dispatch`). So the release job starts `publish.yml` itself, once per created tag, at that tag, with no secret:
   ```yaml
-  - uses: actions/create-github-app-token@v3
-    id: app-token
-    with:
-      client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-      private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-  - uses: actions/checkout@v7
-    with:
-      fetch-depth: 0
-      token: ${{ steps.app-token.outputs.token }}
+  permissions:
+    contents: write
+    actions: write # gh workflow run
+  # ...
+  - name: Dispatch publishing
+    if: ${{ !cancelled() && steps.versu.outputs.created-tags != '' && inputs.dry-run != true }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAGS: ${{ steps.versu.outputs.created-tags }}
+    run: |
+      for tag in $(echo "$TAGS" | jq -r '.[].tag'); do
+        gh workflow run publish.yml --ref "$tag"
+      done
   ```
-  The action pushes with the checkout's credentials, one tag at a time and dependencies first, so each tag gets its own push event.
-- For `on: release` workflows, pass the token as `github-token` too.
-- **Protected default branch**: the release commit is pushed to the branch that ran. Branch protection or rulesets with required reviews or status checks reject a `GITHUB_TOKEN` push. Put the PAT user or App on the bypass list. If the push fails, `finalize` fails before tagging and keeps the state.
-- Push-triggered releases with a triggering token: guard the job with `if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore(release)')`. Versu's release commits start with `chore(release):`.
+  `!cancelled()` keeps publishing when a GitHub release failed, since the tags are pushed by then. A publish job in the release workflow itself (`needs: release`) also works without a secret, but trusted publishers then name `release.yml`, and a failed publish means rerunning the release.
+- A token is needed only in two cases:
+  - **The default branch requires pull requests or status checks** (branch protection or rulesets). The release commit is pushed to the branch that ran, and `GITHUB_TOKEN` can't be put on the bypass list. Rules that only block deletion or force pushes don't need one. Check with `gh api repos/<owner>/<repo>/rules/branches/<branch> --jq '[.[].type]'` (rulesets) and the branch protection settings, or ask. If the push fails, `finalize` fails before tagging and keeps the state.
+  - **The project publishes on `on: push: tags` or `on: release`** and keeps it. Then drop the dispatch step.
+- Prefer a GitHub App token: it is minted per run, scoped to the repository and `contents: write`, and expires within an hour. Keep the App's key in an environment that only the default branch can deploy to, so workflows on other branches can't read it. Put the App on the branch rules' bypass list when that's why it is there.
+  ```yaml
+  jobs:
+    release:
+      environment: release # Settings > Environments: deployment branches limited to the default branch
+      steps:
+        - uses: actions/create-github-app-token@v3
+          id: app-token
+          with:
+            client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+            private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+            permission-contents: write
+        - uses: actions/checkout@v7
+          with:
+            fetch-depth: 0
+            token: ${{ steps.app-token.outputs.token }}
+  ```
+  For `on: release` workflows, pass it as `github-token` too. A fine-grained personal access token (_Contents: read and write_ on the repository only, with an expiry) works the same way but acts as its owner, so use it only when an App isn't an option.
+- Push-triggered releases: guard the job with `if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore(release)')`. Versu's release commits start with `chore(release):`. With a token on the checkout, their push would otherwise start another run.
 
 ## Troubleshooting
 
@@ -84,7 +108,8 @@ In `prepare`, `changed-modules` is already the plan: use it to drive version-dep
 | No adapter found, or the wrong one                         | Plugin not installed in the job, or several build systems match (set `adapter`).                                           |
 | `finalize`: HEAD moved                                     | A step between the stages committed. Only change files between the stages.                                                 |
 | `finalize`: versions don't match                           | A step between the stages rewrote a version (for example `npm version`).                                                   |
-| Push rejected                                              | Protected branch. See above.                                                                                               |
-| `publish.yml` never runs                                   | The release checkout uses the default `GITHUB_TOKEN`, or the tag filter doesn't match the tag names.                       |
+| Push rejected                                              | The branch requires pull requests or status checks. See above.                                                             |
+| `publish.yml` never runs                                   | No "Dispatch publishing" step or no `actions: write`, or (with tag triggers) the checkout uses the default `GITHUB_TOKEN`. |
+| `publish.yml` runs but is skipped                          | Its `if:` doesn't match the tag names.                                                                                     |
 | `… would give …, a lower version`                          | `prerelease-id` sorts before the current one (for example `beta` after `rc`). Use a later id, or release a stable version. |
 | `append-snapshot and add-build-metadata can't be combined` | Both are set and the adapter supports snapshots. Drop `add-build-metadata`. Snapshots are already unique per build.        |

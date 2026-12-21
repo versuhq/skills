@@ -131,16 +131,17 @@ Maven, Gradle and Python projects without TypeScript get `versu.config.js`: a `.
 - Gradle: add `actions/setup-java` before the Versu step, with the distribution and version the project uses.
 - Python with `uv.lock` or `poetry.lock`: uncomment the uv or Poetry install step, before the Versu step.
 - Two-stage: the "build and test" step runs the project's real commands. Look for them in existing CI workflows, `package.json` scripts, `uv sync --locked && uv run pytest`, `mvn -B verify`, or `./gradlew build`. Build outputs (`dist/`, `.venv/`) must be git-ignored, or they end up in the release commit.
-- Publishing triggered by tags: the checkout uses `token: ${{ secrets.RELEASE_TOKEN }}`, because tags pushed with the default `GITHUB_TOKEN` trigger no workflows. With no publishing, drop the token line.
+- Publishing: keep `actions: write` and the "Dispatch publishing" step, which starts `publish.yml` once per created tag with the default `GITHUB_TOKEN`. No secret is needed. With no publishing, drop both.
+- Token: leave the checkout's `token:` line out, unless the default branch requires pull requests or status checks, or the project keeps publishing on tag pushes or releases. Check the branch's rules (`references/github-action.md`, "Tokens and triggers"). When a token is needed, add the GitHub App token step from there and use its token on the checkout.
 - `create-releases: true` when chosen. Use `exclude-from-release` for modules that shouldn't get one (for example a private monorepo root). Set `release-name` when the tag makes a poor title (for example `Acme {version}`).
 - Draft releases: add `draft-releases: true`, and have the publish job wait for its draft, upload its files and publish it (`references/publishing.md`).
 - Tagged pre-releases: add a `prerelease-id` string input to `workflow_dispatch` (empty for a stable release) and pass `prerelease-mode: ${{ inputs.prerelease-id != '' }}`, `prerelease-id: ${{ inputs.prerelease-id }}` and `tag-prereleases: true` to the Versu step (`prepare` in two-stage). npm projects publish pre-releases under a dist-tag such as `next`. PyPI needs nothing extra, because pip and uv skip pre-releases unless asked (`references/publishing.md`).
-- Push trigger: keep the `if:` guard that skips Versu's own `chore(release): …` commits. With `RELEASE_TOKEN`, the release commit's push would otherwise start another run.
+- Push trigger: keep the `if:` guard that skips Versu's own `chore(release): …` commits. With a token on the checkout, the release commit's push would otherwise start another run.
 
 **`publish.yml`**: `assets/publish.yml` is the npm variant. Read `references/publishing.md` for tag filters and for the PyPI, Maven and Gradle job bodies that replace it.
 
-- Runs on the tags the release pushes, one run per tag, and checks out the tag.
-- Restrict the tag filter to the published modules: `v*` for a single module, or `"@scope/pkg@*"` per package in a monorepo.
+- Runs on `workflow_dispatch` only: the release job dispatches it once per created tag, and it checks out that tag.
+- Restrict the job's `if:` to the published modules' tags: `startsWith(github.ref, 'refs/tags/v')` for a single module, or one `startsWith(github.ref_name, '@scope/pkg@')` per package in a monorepo, joined with `||`.
 - Reuse the project's existing publish commands and credentials whenever they exist.
 
 **`snapshot.yml`**: `assets/snapshot.yml`, with no tags, pushes or changelogs.
@@ -152,7 +153,7 @@ Read `references/github-action.md` for every action input and output, and for th
 - Parse every YAML file you wrote, for example `ruby -ryaml -e 'YAML.load_file(ARGV[0])' <file>` or `python3 -c 'import sys,yaml; yaml.safe_load(open(sys.argv[1]))' <file>`, whichever is available. Use `actionlint` too if it is installed.
 - Read each workflow once more against this checklist:
   - `fetch-depth: 0`
-  - `permissions: contents: write` on the release job
+  - `permissions: contents: write` on the release job, plus `actions: write` when it dispatches `publish.yml`
   - a git identity step before Versu
   - the plugin installed before **both** Versu steps run (finalize reads the versions back through the plugin)
   - `concurrency` set so two releases can't overlap
@@ -166,8 +167,7 @@ Tell the user, briefly:
 
 1. **Files written** and the decisions behind them: tag style, mode, trigger, commit types.
 2. **Manual steps** they need to do. Include only the ones that apply (details in `references/github-action.md` and `references/publishing.md`):
-   - Add a `RELEASE_TOKEN` secret: a fine-grained personal access token with _Contents: read and write_ on the repository, or a GitHub App token. This is needed for tag-triggered publishing, and for pushing to a protected default branch.
-   - If the default branch is protected (branch protection or rulesets), put the token's user or App on the bypass list. `GITHUB_TOKEN` can't push past required reviews or status checks.
+   - Only when the workflow uses a token: create a GitHub App with _Contents: read and write_ and install it on the repository only. Create a `release` environment whose deployment branches are limited to the default branch, and store the App's client ID there as the `RELEASE_APP_CLIENT_ID` variable and its private key as the `RELEASE_APP_PRIVATE_KEY` secret. If the default branch requires pull requests or status checks, add the App to the bypass list of those rules.
    - npm trusted publishing: on npmjs.com, add the repository and `publish.yml` as a trusted publisher for each package. The package must already exist on npm, so publish its first version by hand.
    - PyPI trusted publishing: on pypi.org, add the repository, `publish.yml` and the environment (if the job sets one) as a trusted publisher. For a project that isn't on PyPI yet, add it as a pending publisher.
    - Maven and Gradle publishing secrets (repository credentials, signing key) under the names the workflow uses.
