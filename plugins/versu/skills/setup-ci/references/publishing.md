@@ -59,7 +59,7 @@ jobs:
       id-token: write # PyPI trusted publishing (OIDC)
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@v10.4.2
       # The project's tests, e.g. uv run pytest
       - run: |
           uv sync --locked

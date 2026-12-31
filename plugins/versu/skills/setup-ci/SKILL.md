@@ -79,7 +79,17 @@ Don't trust the majors in the templates blindly. Find the current major of each 
 git ls-remote --tags --refs https://github.com/versuhq/versu 'v*' | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+$' | sort -V | tail -1
 ```
 
-Do the same for `actions/checkout`, `actions/setup-node`, `actions/setup-java`, `actions/setup-python` and `astral-sh/setup-uv` when you use them. `pypa/gh-action-pypi-publish` is pinned by its `release/v1` branch instead. If the network is unavailable, use the majors the repository's existing workflows already use, then the ones in the templates.
+Do the same for `actions/checkout`, `actions/setup-node`, `actions/setup-java` and `actions/setup-python` when you use them. Two actions are pinned differently:
+
+- `astral-sh/setup-uv` has no major tags after `v7`, so the command above returns an outdated version. Pin the latest full version instead (for example `@v10.4.2`):
+
+  ```bash
+  git ls-remote --tags --refs https://github.com/astral-sh/setup-uv 'v*' | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1
+  ```
+
+- `pypa/gh-action-pypi-publish` is pinned by its `release/v1` branch.
+
+If the network is unavailable, use the versions the repository's existing workflows already use, then the ones in the templates.
 
 ## 3. Decide with the user
 
